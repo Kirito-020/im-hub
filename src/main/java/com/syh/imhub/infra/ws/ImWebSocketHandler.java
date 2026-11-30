@@ -1,6 +1,5 @@
 package com.syh.imhub.infra.ws;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.syh.imhub.modules.agent.service.CsSessionService;
 import org.springframework.beans.factory.annotation.Value;

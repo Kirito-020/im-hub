@@ -1,6 +1,5 @@
 package com.syh.imhub.infra.mq;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.syh.imhub.common.util.TraceId;
 import org.springframework.beans.factory.annotation.Value;
