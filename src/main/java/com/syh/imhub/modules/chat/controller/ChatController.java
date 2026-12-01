@@ -108,10 +108,16 @@ public class ChatController {
         return R.ok(messageService.syncMessages(items, UserContext.userId()));
     }
 
-    @PostMapping("/messages/recall")
-    public R<Void> recallMessage(@RequestParam Long id) {
+    @PostMapping("/messages/{id}/recall")
+    public R<Void> recallMessage(@PathVariable Long id) {
         messageService.recallMessage(id, UserContext.userId());
         return R.ok();
+    }
+
+    @PostMapping("/conversations/{id}/read")
+    public R<Map<String, Object>> readConversation(@PathVariable Long id , @RequestParam(required = false) Long seq) {
+        long readSeq = messageService.markRead(id, UserContext.userId(), seq);
+        return R.ok(Map.of("readSeq", readSeq));
     }
 
 

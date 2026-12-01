@@ -36,6 +36,11 @@ import java.util.stream.Collectors;
 
 @Service
 public class MessageService {
+
+    // 撤回窗口：只允许撤回 2 分钟内发送的消息，与前端提示文案保持一致
+    private static final Duration RECALL_WINDOW = Duration.ofMinutes(2);
+
+
     private final ConversationService conversationService;
     private final StringRedisTemplate redis;
     private final int msgPer10s;
@@ -48,6 +53,7 @@ public class MessageService {
     private final EventPublisher eventPublisher;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final WsSessionRegistry registry;
+    private final UnreadService unreadService;
 
 
     public MessageService(ConversationService conversationService, StringRedisTemplate redis,
@@ -55,7 +61,7 @@ public class MessageService {
                           SensitiveWordService sensitiveWordService, ObjectMapper objectMapper,
                           ImConversationMapper conversationMapper, ImConversationMemberMapper memberMapper,
                           EventPublisher eventPublisher, ApplicationEventPublisher applicationEventPublisher,
-                          WsSessionRegistry registry) {
+                          WsSessionRegistry registry, UnreadService unreadService) {
         this.conversationService = conversationService;
         this.redis = redis;
         this.msgPer10s = msgPer10s;
@@ -68,6 +74,7 @@ public class MessageService {
         this.eventPublisher = eventPublisher;
         this.applicationEventPublisher = applicationEventPublisher;
         this.registry = registry;
+        this.unreadService = unreadService;
     }
 
     @Transactional
@@ -329,7 +336,97 @@ public class MessageService {
         return result;
     }
 
-    public void recallMessage(Long id, Long userId) {
-        //
+    @Transactional
+    public void recallMessage(Long messageId, Long userId) {
+        //获取消息
+        ImMessage message = messageMapper.selectById(messageId);
+        if (message == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        //校验成员还在该会话
+        conversationService.requireMember(message.getConversationId(), userId);
+        //只允许撤回自己的信息
+        if(!Objects.equals(message.getSenderId(), userId)){
+            throw BizException.of(ErrorCode.FORBIDDEN, "只能撤回自己的消息");
+        }
+        //已撤回的消息不能重复撤回
+        if(message.getStatus() != null && message.getStatus() == 2){
+            throw BizException.of(ErrorCode.CONFLICT, "消息已撤回");
+        }
+        //超过两分钟不可撤回
+        if(message.getCreatedAt().plus(RECALL_WINDOW).isBefore(LocalDateTime.now())){
+            throw BizException.of(ErrorCode.FORBIDDEN, "超过两分钟不可撤回");
+        }
+        //构造更新对象
+        ImMessage update = new ImMessage();
+        update.setId(messageId);
+        update.setStatus(2);
+        //正文清空
+        update.setContent("");
+        messageMapper.update(update,Wrappers.<ImMessage>lambdaUpdate()
+                .eq(ImMessage::getId, messageId)
+                .set(ImMessage::getStatus, 2)
+                .set(ImMessage::getContent, "")
+                .set(ImMessage::getExtra, null));
+        //广播目标：会话成员
+        List<Long> memberIds = conversationService.memberIds(message.getConversationId());
+        //撤回事件
+        Map<String, Object> payload = Map.of("messageId", messageId, "conversationId", message.getConversationId());
+        //广播事件:将撤回通知推给在线成员
+        eventPublisher.publish(KafkaConfig.TOPIC_DISPATCH,String.valueOf(message.getConversationId()),
+                "IM_MESSAGE_RECALL",new DispatchPayload("RECALL",message.getConversationId(), memberIds , payload));
+        //事务提交后再推WS，避免回滚后前端收到消息
+        afterCommit(() -> {
+            //推WS
+            registry.sendToUsers(memberIds,Map.of("type" , "RECALL" ,
+                    "conversationId", message.getConversationId() , "data", payload));
+        });
+    }
+
+    @Transactional
+    public long markRead(Long conversationId, Long userId, Long seq) {
+        //成员校验
+        ImConversationMember member = conversationService.requireMember(conversationId, userId);
+        //会话当前最大seq，作为最大上报值
+        long maxSeq = messageMapper.selectMaxSeq(conversationId);
+        // 客户端没传就按最大 seq 全读；传了则夹在 0..maxSeq 之间
+        long target = seq == null ? maxSeq : Math.max(0, Math.min(seq, maxSeq));
+        if(target <= 0){
+            target = maxSeq;
+        }
+        //只有向前推进时才能写进库中
+        if(member.getReadSeq() == null || member.getReadSeq() < target){
+            //更新已读位置
+            ImConversationMember update = new ImConversationMember();
+            update.setId(member.getId());
+            update.setReadSeq(target);
+            memberMapper.updateById(update);
+        }
+        //清除redis未读缓存
+        unreadService.reset(userId, conversationId);
+        //广播目标成员
+        List<Long> memberIds = conversationService.memberIds(conversationId);
+        //广播内容
+        Map<String, Object> payload = Map.of("conversationId", conversationId,"userId", userId, "seq", target);
+        //广播事件
+        eventPublisher.publish(KafkaConfig.TOPIC_DISPATCH,String.valueOf(conversationId),
+                "IM_MESSAGE_READ",new DispatchPayload("READ",conversationId, memberIds , payload));
+        //事务提交后再推WS，避免回滚后前端收到消息
+        afterCommit(() -> {
+            // 除自己以外，其他成员收到 READ_SYNC 用于刷新对端已读位置
+            for (Long memberId : memberIds) {
+                // 跳过自己，自己的回执单独发
+                if (!Objects.equals(memberId, userId)) {
+                    // 推给其他成员
+                    registry.sendToUser(memberId, Map.of("type", "READ_SYNC", "conversationId", conversationId,
+                            "data", payload));
+                }
+            }
+            // 回执只发给上报人，前端据此把气泡标成已读
+            registry.sendToUser(userId, Map.of("type", "READ_ACK", "conversationId", conversationId,
+                    // 回执同样带上 readSeq
+                    "data", payload));
+        });
+        return target;
     }
 }

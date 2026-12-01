@@ -75,4 +75,8 @@ public class UnreadService {
     public void increment(Long userId, long conversationId, int delta) {
         redis.opsForHash().increment(key(userId), String.valueOf(conversationId), delta);
     }
+
+    public void reset(Long userId, Long conversationId) {
+        redis.opsForHash().put(key(userId), String.valueOf(conversationId), "0");
+    }
 }
