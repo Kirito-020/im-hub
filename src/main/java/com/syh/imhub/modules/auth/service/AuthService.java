@@ -162,12 +162,19 @@ public class AuthService {
     }
 
 
-    public LoginResp.UserInfo me(Long userId) {
-        //根据用户ID查询用户信息
+    public ImUser requireUser(Long userId) {
+        // 按主键查用户，逻辑删除的记录查不到
         ImUser user = imUserMapper.selectById(userId);
-        if(user == null){
-            throw BizException.of(ErrorCode.NOT_FOUND, "用户不存在");
+        // 查不到说明令牌里的 userId 已无效
+        if (user == null) {
+            // 抛 401：前端收到后应清理本地令牌并跳登录
+            throw BizException.of(ErrorCode.UNAUTHORIZED, "用户不存在");
         }
-        return toInfo(user);
+        // 返回完整实体
+        return user;
+    }
+
+    public LoginResp.UserInfo me(Long userId) {
+        return toInfo(requireUser(userId));
     }
 }
