@@ -429,4 +429,55 @@ public class MessageService {
         });
         return target;
     }
+
+    public MessageVO sendSystem(Long conversationId, String content) {
+        // 与用户消息共用同一个 seq 发号器，保证会话内顺序一致
+        long seq = nextSeq(conversationId);
+        // 组装系统消息实体
+        ImMessage message = new ImMessage();
+        // 所属会话
+        message.setConversationId(conversationId);
+        // 会话内序号
+        message.setSeq(seq);
+        // 0 表示系统发送，VO 里会显示成「系统」
+        message.setSenderId(0L);
+        // 随机客户端消息 ID，系统消息不参与幂等，只需唯一
+        message.setClientMsgId("sys-" + java.util.UUID.randomUUID());
+        // type=4 即系统消息
+        message.setType(4);
+        // 系统提示文案
+        message.setContent(content);
+        // 正常状态
+        message.setStatus(1);
+        // 落库时间
+        message.setCreatedAt(LocalDateTime.now());
+        // 写入消息表
+        messageMapper.insert(message);
+
+        // 回写会话摘要，让会话列表能显示这条系统提示
+        ImConversation update = new ImConversation();
+        // 只更新时间与最后一条消息
+        update.setId(conversationId);
+        // 最新消息 ID
+        update.setLastMsgId(message.getId());
+        // 最新消息时间
+        update.setLastMsgAt(message.getCreatedAt());
+        // 执行更新
+        conversationMapper.updateById(update);
+
+        // 系统消息没有发送者实体，users 传空 Map，VO 里会走「系统」分支
+        MessageVO vo = conversationService.toMessageVO(message, Map.of());
+        // 广播目标
+        List<Long> memberIds = conversationService.memberIds(conversationId);
+        // 投 dispatch topic 让各实例推送系统提示
+        eventPublisher.publish(KafkaConfig.TOPIC_DISPATCH, String.valueOf(conversationId), "IM_MESSAGE_CREATED",
+                // 与用户消息同一 payload 结构
+                new DispatchPayload("MSG", conversationId, memberIds, vo));
+        // 事务提交后再推 WS
+        afterCommit(() -> registry.sendToUsers(memberIds, Map.of(
+                // 推给会话内全部在线成员
+                "type", "MSG", "conversationId", conversationId, "data", vo)));
+        // 返回系统消息视图
+        return vo;
+    }
 }

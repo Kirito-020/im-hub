@@ -17,4 +17,7 @@ public interface ImMessageMapper extends BaseMapper<ImMessage> {
     //COALESCE兜底，如果seq不存在则返回0
     @Select("select COALESCE(MAX(seq), 0) from im_message where conversation_id = #{conversationId}")
     long selectMaxSeq(Long conversationId);
+
+    @Select("SELECT * FROM im_message WHERE conversation_id = #{cid} ORDER BY seq DESC LIMIT 1")
+    ImMessage selectLast(Long conversationId);
 }

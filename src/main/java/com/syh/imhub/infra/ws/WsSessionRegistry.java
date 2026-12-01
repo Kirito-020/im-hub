@@ -86,4 +86,10 @@ public class WsSessionRegistry {
         // computeIfAbsent 保证并发首次注册只建一个集合，值用线程安全的 Set
         sessions.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet()).add(session);
     }
+
+    public boolean isOnline(Long userId) {
+        //取该用户的连接集合
+        Set<WebSocketSession> set = sessions.get(userId);
+        return set != null && !set.isEmpty();
+    }
 }

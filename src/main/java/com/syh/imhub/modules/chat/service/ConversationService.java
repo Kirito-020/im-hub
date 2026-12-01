@@ -267,7 +267,7 @@ public class ConversationService {
         return detail(conversation.getId(), userId);
     }
 
-    private void addMember(Long conversationId, Long userId, int memberRole) {
+    public void addMember(Long conversationId, Long userId, int memberRole) {
         //先判断成员是否存在
         ImConversationMember exist = memberMapper.selectByConversationIdAndUserId(conversationId, userId);
         //存在
