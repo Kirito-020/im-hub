@@ -2,6 +2,8 @@ package com.syh.imhub.modules.agent.service;
 
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.syh.imhub.common.exception.BizException;
+import com.syh.imhub.common.exception.ErrorCode;
 import com.syh.imhub.infra.config.KafkaConfig;
 import com.syh.imhub.infra.mq.EventPublisher;
 import com.syh.imhub.infra.ws.WsSessionRegistry;
@@ -14,6 +16,7 @@ import com.syh.imhub.modules.chat.mapper.ImConversationMapper;
 import com.syh.imhub.modules.chat.mapper.ImMessageMapper;
 import com.syh.imhub.modules.chat.service.ConversationService;
 import com.syh.imhub.modules.chat.service.MessageService;
+import com.syh.imhub.modules.notify.service.NotificationService;
 import com.syh.imhub.modules.user.entity.ImUser;
 import com.syh.imhub.modules.user.mapper.ImUserMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -47,11 +50,13 @@ public class CsSessionService {
     private final MessageService messageService;
     private final EventPublisher eventPublisher;
     private final WsSessionRegistry registry;
+    private final NotificationService notificationService;
 
 
 
 
-    public CsSessionService(AgentPresenceService agentPresenceService, CsSessionMapper sessionMapper, StringRedisTemplate redis, ImUserMapper userMapper, ImMessageMapper messageMapper, ConversationService conversationService, ImConversationMapper conversationMapper, MessageService messageService, EventPublisher eventPublisher, WsSessionRegistry registry) {
+
+    public CsSessionService(AgentPresenceService agentPresenceService, CsSessionMapper sessionMapper, StringRedisTemplate redis, ImUserMapper userMapper, ImMessageMapper messageMapper, ConversationService conversationService, ImConversationMapper conversationMapper, MessageService messageService, EventPublisher eventPublisher, WsSessionRegistry registry, NotificationService notificationService) {
         this.agentPresence = agentPresenceService;
         this.sessionMapper = sessionMapper;
         this.redis = redis;
@@ -62,6 +67,7 @@ public class CsSessionService {
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
         this.registry = registry;
+        this.notificationService = notificationService;
     }
 
     public void heartBeat(Long agentId) {
@@ -242,4 +248,75 @@ public class CsSessionService {
     }
 
 
+    public Map<String, Object> queueSession(Long sessionId) {
+        //读会话，不存在直接404
+        CsSession session = require(sessionId);
+        //查改会话的位置
+        Long rank = redis.opsForZSet().rank(queueKey(session.getSkillGroup()), String.valueOf(sessionId));
+        // rank 从 0 开始；不在队列里时位置显示 0
+        int position = rank == null ? 0 : rank.intValue() + 1;
+        // 返回排队信息，预计等待 = 位置 × 45 秒
+        return Map.of("sessionId", sessionId, "status", session.getStatus(),
+                "position", position, "estimatedWaitSeconds", position * 45);
+    }
+
+    private CsSession require(Long sessionId) {
+        CsSession session = sessionMapper.selectById(sessionId);
+        if(session == null){
+            throw BizException.of(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        return session;
+    }
+
+    public List<CsSessionVO> pending() {
+        //查询所有状态为排队的会话，priority降序，queuedAt升序
+        List<CsSession> sessions = sessionMapper.selectList(Wrappers.<CsSession>lambdaQuery()
+                .eq(CsSession::getStatus, STATUS_QUEUED)
+                .orderByDesc(CsSession::getPriority)
+                .orderByAsc(CsSession::getQueuedAt));
+        //返回会话VO列表
+        return sessions.stream().map(session -> toVO(session, true)).toList();
+    }
+
+    @Transactional
+    public CsSessionVO acceptSession(Long sessionId, Long agentId) {
+        //读会话，不存在直接404
+        CsSession session = require(sessionId);
+        //判断会话状态，不是排队中则报错
+        if(session.getStatus() != STATUS_QUEUED){
+            throw BizException.of(ErrorCode.SESSION_TAKEN, "该会话已被接入或已结束");
+        }
+        //查询坐席信息，用于查询会话收否到达上限
+        ImUser agent = userMapper.selectById(agentId);
+        //上限默认为5,坐席没配 maxSessions 时用默认值
+        int max = agent == null || agent.getMaxSessions() == null ? 5 : agent.getMaxSessions();
+        //判断会话是否超过坐席最大会话数
+        if(sessionMapper.countActiveByAgent(agentId) >= max){
+            throw BizException.of(ErrorCode.CONFLICT, "你手上的会话已达上限（\" + max + \"），请先结束部分会话");
+        }
+        //CAS抢单：只有当会话的agent_id 为空时，才将 agent_id 更新为指定的 agentId
+        int updated = sessionMapper.acceptCas(sessionId, agentId);
+        // 影响行数 0 说明刚被别人抢走或状态已变，这里不再重试，直接告知前端
+        if(updated == 0){
+            throw BizException.of(ErrorCode.CONFLICT);
+        }
+        //抢到了，从队列里移除
+        redis.opsForZSet().remove(queueKey(session.getSkillGroup()), String.valueOf(sessionId));
+        conversationService.addMember(session.getConversationId(), agentId, 3);
+        // 在会话里发系统消息，告知客户坐席已接入
+        messageService.sendSystem(session.getConversationId(), "客服 " + userName(agentId) + " 已接入");
+        // WS 推给客户：接入成功，前端切到聊天界面
+        registry.sendToUser(session.getUserId(), Map.of("type", "CS_ACCEPTED", "data", Map.of(
+                "sessionId", sessionId,
+                "agentId", agentId,
+                "agentName", userName(agentId))));
+        // 站内信持久化通知客户（WS 不在线时也能看到）
+        notificationService.push(session.getUserId(), "CS_ACCEPTED", "客服已接入",
+                "客服 " + userName(agentId) + " 已接入你的咨询", sessionId);
+        // 发布 CS_ACCEPTED 事件
+        eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(sessionId), "CS_ACCEPTED",
+                Map.of("sessionId", sessionId, "agentId", agentId));
+        // 重新读库拼 VO（accepted_at 是数据库 NOW() 写的，必须回查）
+        return toVO(require(sessionId), true);
+    }
 }

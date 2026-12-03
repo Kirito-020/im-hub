@@ -11,6 +11,9 @@ public class UserContext {
 
     public record Principal(Long userId, String username, String nickName, String role,
                             String jti, long expiresAt) {
+        public boolean isAgent() {
+            return "AGENT".equals(role) || "SUPERVISOR".equals(role) || "ADMIN".equals(role);
+        }
     }
 
 
