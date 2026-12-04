@@ -363,4 +363,10 @@ public class ConversationService {
                 .toList();
     }
 
+    public void leave(Long conversationId, Long userId) {
+        memberMapper.update(null,Wrappers.<ImConversationMember>lambdaUpdate()
+                .eq(ImConversationMember::getConversationId, conversationId)
+                .eq(ImConversationMember::getUserId, userId)
+                .set(ImConversationMember::getLeftAt, LocalDateTime.now()));
+    }
 }

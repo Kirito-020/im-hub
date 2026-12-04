@@ -6,6 +6,7 @@ import com.syh.imhub.common.exception.BizException;
 import com.syh.imhub.common.exception.ErrorCode;
 import com.syh.imhub.infra.config.KafkaConfig;
 import com.syh.imhub.infra.mq.EventPublisher;
+import com.syh.imhub.infra.ws.PresenceService;
 import com.syh.imhub.infra.ws.WsSessionRegistry;
 import com.syh.imhub.modules.agent.dto.CsSessionVO;
 import com.syh.imhub.modules.agent.entity.CsSession;
@@ -25,10 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 public class CsSessionService {
@@ -51,12 +49,11 @@ public class CsSessionService {
     private final EventPublisher eventPublisher;
     private final WsSessionRegistry registry;
     private final NotificationService notificationService;
+    private final PresenceService presenceService;
+    private final AgentPresenceService presence;
 
 
-
-
-
-    public CsSessionService(AgentPresenceService agentPresenceService, CsSessionMapper sessionMapper, StringRedisTemplate redis, ImUserMapper userMapper, ImMessageMapper messageMapper, ConversationService conversationService, ImConversationMapper conversationMapper, MessageService messageService, EventPublisher eventPublisher, WsSessionRegistry registry, NotificationService notificationService) {
+    public CsSessionService(AgentPresenceService agentPresenceService, CsSessionMapper sessionMapper, StringRedisTemplate redis, ImUserMapper userMapper, ImMessageMapper messageMapper, ConversationService conversationService, ImConversationMapper conversationMapper, MessageService messageService, EventPublisher eventPublisher, WsSessionRegistry registry, NotificationService notificationService, PresenceService presenceService, AgentPresenceService presence) {
         this.agentPresence = agentPresenceService;
         this.sessionMapper = sessionMapper;
         this.redis = redis;
@@ -68,6 +65,8 @@ public class CsSessionService {
         this.eventPublisher = eventPublisher;
         this.registry = registry;
         this.notificationService = notificationService;
+        this.presenceService = presenceService;
+        this.presence = presence;
     }
 
     public void heartBeat(Long agentId) {
@@ -318,5 +317,269 @@ public class CsSessionService {
                 Map.of("sessionId", sessionId, "agentId", agentId));
         // 重新读库拼 VO（accepted_at 是数据库 NOW() 写的，必须回查）
         return toVO(require(sessionId), true);
+    }
+
+    @Transactional
+    public CsSessionVO transferSession(Long sessionId, Long operatorId, Long targetAgentId) {
+        CsSession session = require(sessionId);
+        //判断会话状态
+        if(session.getStatus() != STATUS_ACTIVE){
+            throw BizException.of(ErrorCode.CONFLICT, "只有进行中的会话可以转接");
+        }
+        //判断该会话是否属于当前操作员
+        requireOwnership(session, operatorId);
+        //查目标坐席是否存在
+        ImUser targetAgent = userMapper.selectById(targetAgentId);
+        if(targetAgent == null){
+            throw BizException.of(ErrorCode.NOT_FOUND, "目标坐席不存在");
+        }
+        //目标坐席必须在线
+        if(!presence.isOnline(targetAgentId)){
+            throw BizException.of(ErrorCode.CONFLICT, "目标坐席不在线");
+        }
+        //更新客服会话信息
+        CsSession update = new CsSession();
+        update.setId(sessionId);
+        update.setAgentId(targetAgentId);
+        update.setStatus(STATUS_ACTIVE);
+        update.setAcceptedAt(LocalDateTime.now());
+        sessionMapper.updateById(update);
+        // 原坐席存在且不是目标坐席时，把他从 IM 会话成员里移除（写 left_at）
+        if (session.getAgentId() != null && !Objects.equals(session.getAgentId(), targetAgentId)) {
+            // 旧坐席退出会话，之后收不到该会话的消息
+            conversationService.leave(session.getConversationId(), session.getAgentId());
+        }
+        // 目标坐席加入 IM 会话成员，角色 3 = 客服坐席
+        conversationService.addMember(session.getConversationId(), targetAgentId, 3);
+        //系统消息：转接通知
+        messageService.sendSystem(session.getConversationId(), "会话已转接给 " + targetAgent.getNickname());
+        // WS 通知目标坐席：有新会话转给你
+        registry.sendToUser(targetAgentId, Map.of("type", "CS_TRANSFER", "data", Map.of(
+                "sessionId", sessionId, "conversationId", session.getConversationId())));
+        // WS 通知客户：换坐席了，带上新坐席昵称
+        registry.sendToUser(session.getUserId(), Map.of("type", "CS_TRANSFER", "data", Map.of(
+                "sessionId", sessionId, "agentName", targetAgent.getNickname())));
+        // 站内信持久化给目标坐席，避免他 WS 不在线时漏掉
+        notificationService.push(targetAgentId, "CS_TRANSFER", "收到转接会话",
+                "用户 " + userName(session.getUserId()) + " 的会话已转接给你", sessionId);
+        // 发布 CS_TRANSFER 事件，payload 记录操作人与目标坐席
+        eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(sessionId), "CS_TRANSFER",
+                Map.of("sessionId", sessionId, "from", operatorId, "to", targetAgentId));
+        // 回查最新会话状态返回
+        return toVO(require(sessionId), true);
+    }
+
+    private void requireOwnership(CsSession session, Long operatorId) {
+        if(Objects.equals(session.getAgentId(), operatorId)){
+            return;
+        }
+        //其余情况下判断操作人是否是admin或SUPERVISOR
+        ImUser operator = userMapper.selectById(operatorId);
+        String role = operator == null ? "USER" : operator.getRole();
+        if(!"ADMIN".equals(role) && !"SUPERVISOR".equals(role)){
+            throw BizException.of(ErrorCode.CONFLICT, "无权限操作");
+        }
+    }
+
+    @Transactional
+    public CsSessionVO endSession(Long sessionId, Long agentId, String summary, String tags, String closeReason) {
+        CsSession session = require(sessionId);
+        //判断会话状态
+        if(session.getStatus() == STATUS_ENDED){
+            return toVO(session, true);
+        }
+        //只有归属坐席本人或主管/管理员能结束
+        requireOwnership(session, agentId);
+        //更新客服会话信息
+        CsSession update = new CsSession();
+        update.setId(sessionId);
+        update.setStatus(STATUS_ENDED);
+        update.setSummary(summary == null ? "" : summary);
+        update.setTags(tags == null ? "" : tags);
+        update.setCloseReason(closeReason == null ? "坐席结束会话" : closeReason);
+        update.setEndedAt(LocalDateTime.now());
+        sessionMapper.updateById(update);
+
+        //更新IM会话
+        ImConversation conversation = new ImConversation();
+        conversation.setId(session.getConversationId());
+        conversation.setStatus(3);
+        conversationMapper.updateById(conversation);
+
+        //会话内系统消息：会话结束
+        messageService.sendSystem(session.getConversationId(), "会话已结束");
+        // WS 推给客户，satisfactionPending 提示前端弹出评价框
+        registry.sendToUser(session.getUserId(), Map.of("type", "CS_ENDED", "data", Map.of(
+                "sessionId", sessionId, "satisfactionPending", true)));
+        // 发布 CS_ENDED 事件
+        eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(sessionId), "CS_ENDED",
+                Map.of("sessionId", sessionId, "agentId", agentId));
+        // 回查最新状态返回
+        return toVO(require(sessionId), true);
+    }
+
+    @Transactional
+    public void rateSession(Long sessionId, Long userId, int stars) {
+        CsSession session = require(sessionId);
+        //会话不属于当前用户就不能评价
+        if(!Objects.equals(session.getUserId(), userId)){
+            throw BizException.of(ErrorCode.CONFLICT, "无权限评价");
+        }
+        //stars 必须在 1-5 之间
+        if(stars < 1 || stars > 5){
+            throw BizException.of(ErrorCode.CONFLICT, "评分必须在 1-5 之间");
+        }
+        //更新会话评分
+        CsSession update = new CsSession();
+        update.setId(sessionId);
+        update.setSatisfaction(stars);
+        sessionMapper.updateById(update);
+        //会话有归属坐席时，通知坐席
+        if(session.getAgentId() != null){
+            notificationService.push(session.getAgentId(), "CS_RATED", "收到服务评价",
+                    "用户对本次服务打了 " + stars + " 星", sessionId);
+        }
+        //发布 CS_RATED 事件
+        eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(sessionId), "CS_RATED",
+                Map.of("sessionId", sessionId,  "stars", stars));
+    }
+
+    public List<CsSessionVO> mySessions(Long agentId) {
+        return sessionMapper.selectActiveByAgent(agentId)
+                .stream()
+                .map(s -> toVO(s, false)).toList();
+    }
+
+    public List<CsSessionVO> mySessionsAsUser(Long userId) {
+        return sessionMapper.selectList(Wrappers.<CsSession>lambdaQuery()
+                .eq(CsSession::getUserId, userId)
+                .orderByDesc(CsSession::getId)
+                //返回最近20条记录
+                .last("limit 20"))
+                .stream()
+                .map(s -> toVO(s, true)).toList();
+    }
+
+    @Transactional
+    public void agentOnline(Long agentId, boolean online) {
+        //上线
+        if(online){
+            // 标记在线
+            presence.markOnline(agentId);
+            return;
+        }
+        //下线
+        presence.markOffline(agentId);
+        // 下线时把手里正在服务的客户放回队列，交给其他在线坐席
+        releaseSessions(agentId);
+    }
+
+    @Transactional
+    public void releaseSessions(Long agentId) {
+        // 查出该坐席所有 status = 2（进行中）的会话
+        List<CsSession> active = sessionMapper.selectList(Wrappers.<CsSession>lambdaQuery()
+                .eq(CsSession::getAgentId, agentId)
+                .eq(CsSession::getStatus, STATUS_ACTIVE));
+        // 逐条重新入队，客户会在 IM 里看到「客服已离线」提示
+        for (CsSession session : active) {
+            // 清空坐席并重新入队，等待其他坐席接手或原坐席重连后再抢
+            requeue(session, "客服已离线，正在为你重新分配客服…");
+        }
+    }
+
+    @Transactional
+    public void requeue(CsSession session, String systemText) {
+        // 统一时间基准，queued_at 用它，保证位置与预计等待都从这一刻算
+        LocalDateTime now = LocalDateTime.now();
+        // 用 lambdaUpdate 而不是 updateById：只有显式 set 才能把 agentId 等字段置回 null
+        sessionMapper.update(null, Wrappers.<CsSession>lambdaUpdate()
+                .eq(CsSession::getId, session.getId())
+                .set(CsSession::getStatus, STATUS_QUEUED)
+                .set(CsSession::getAgentId, null)
+                .set(CsSession::getQueuedAt, now)
+                .set(CsSession::getAcceptedAt, null)
+                .set(CsSession::getEndedAt, null)
+                .set(CsSession::getFirstResponseAt, null)
+                .set(CsSession::getCloseReason, "")
+                .set(CsSession::getSummary, "")
+                .set(CsSession::getSatisfaction, null));
+
+        // 只构造 id + status 的增量对象，避免整行覆盖
+        ImConversation conversation = new ImConversation();
+        // 指定要更新的 IM 会话
+        conversation.setId(session.getConversationId());
+        // 状态恢复为 1（正常），客户可以继续发消息
+        conversation.setStatus(1);
+        // 按 id 更新，其余字段不动
+        conversationMapper.updateById(conversation);
+
+        // 重新入队：score = now，下一轮分配（2 秒内）就能被抢
+        redis.opsForZSet().add(queueKey(session.getSkillGroup()), String.valueOf(session.getId()),
+                System.currentTimeMillis());
+        // 登记技能组，保证该队列会被 worker 轮询
+        trackGroup(session.getSkillGroup());
+        // 给客户发系统提示（首次咨询/重新咨询文案由调用方传入）
+        messageService.sendSystem(session.getConversationId(), systemText);
+
+        // 入队后立刻查 rank，把实时位置告诉客户
+        Long rank = redis.opsForZSet().rank(queueKey(session.getSkillGroup()), String.valueOf(session.getId()));
+        // rank 从 0 开始，展示位置要 +1；查不到时按第 1 位兜底
+        int position = rank == null ? 1 : rank.intValue() + 1;
+        // 推给客户的数据体：会话、IM 会话、排队位置、客户昵称
+        Map<String, Object> payload = Map.of(
+                "sessionId", session.getId(),
+                "conversationId", session.getConversationId(),
+                "position", position,
+                "userName", userName(session.getUserId()));
+        // WS 实时推排队消息给客户，前端据此刷新「前面还有 N 位」
+        registry.sendToUser(session.getUserId(), Map.of("type", "CS_QUEUED", "data", payload));
+        // 再提醒一遍在线坐席有新会话排队
+        notifyAgents("CS_QUEUED", "新的客服会话", "用户 " + userName(session.getUserId()) + " 正在排队", session.getId());
+        // 发布 CS_REQUEUED 事件，区分「新建排队」与「重排」
+        eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(session.getId()), "CS_REQUEUED",
+                Map.of("sessionId", session.getId(), "userId", session.getUserId()));
+    }
+
+    public Map<String, Object> agentStats(Long agentId) {
+        //当前进行的会话列表
+        List<CsSessionVO> active = mySessions(agentId);
+        // 今日接入的会话数
+        int todayAccepted = 0;
+        // 首次响应秒数累计
+        long responseSum = 0;
+        // 参与平均的响应样本数
+        int responseCount = 0;
+        // 评分累计
+        int ratingSum = 0;
+        // 参与平均的评分样本数
+        int ratingCount = 0;
+        // 查该坐席今天排队时间在 0 点之后的全部会话（统计口径按 queued_at）
+        List<CsSession> today = sessionMapper.selectList(Wrappers.<CsSession>lambdaQuery()
+                .eq(CsSession::getAgentId, agentId)
+                .ge(CsSession::getQueuedAt, LocalDateTime.now().toLocalDate().atStartOfDay()));
+        // 逐条累加今日指标
+        for (CsSession s : today) {
+            // 今日会话数 +1
+            todayAccepted++;
+            // 首次响应时间与接入时间都存在时才能算响应时长
+            if (s.getFirstResponseAt() != null && s.getAcceptedAt() != null) {
+                // 累计「接入 → 首次回复」的秒数
+                responseSum += Duration.between(s.getAcceptedAt(), s.getFirstResponseAt()).toSeconds();
+                // 样本数 +1
+                responseCount++;
+            }
+            // 有评分才纳入满意度平均
+            if (s.getSatisfaction() != null) {
+                // 累计星级
+                ratingSum += s.getSatisfaction();
+                // 评分样本数 +1
+                ratingCount++;
+            }
+        }
+        // 组装指标：平均响应秒数为整数除法，平均满意度保留小数
+        return Map.of("activeSessions", active.size(), "todaySessions", todayAccepted,
+                "avgFirstResponseSeconds", responseCount == 0 ? 0 : responseSum / responseCount,
+                "avgSatisfaction", ratingCount == 0 ? 0 : (double) ratingSum / ratingCount,
+                "online", presence.isOnline(agentId));
     }
 }
