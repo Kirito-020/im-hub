@@ -1,5 +1,10 @@
 package com.syh.imhub.modules.admin.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.syh.imhub.modules.admin.entity.SensitiveWord;
+import com.syh.imhub.modules.admin.mapper.SensitiveWordMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -8,8 +13,49 @@ import java.util.Map;
 
 @Service
 public class SensitiveWordService {
+    // 日志：记录每次加载的条数，便于排查“改词没生效”
+    private static final Logger log = LoggerFactory.getLogger(SensitiveWordService.class);
 
-    private final Node root = new Node();
+    private final SensitiveWordMapper mapper;
+    private volatile Node root = new Node();
+
+    public SensitiveWordService(SensitiveWordMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    public synchronized void reload() {
+        // 先建一棵全新空树：构建期间线上仍用旧树，互不影响
+        Node newRoot = new Node();
+        // 全量读取启用状态的敏感词（一次查库，不分页、不缓存）
+        List<SensitiveWord> words = mapper.selectList(
+                // 查询条件：enabled = 1，停用词不进入 DFA
+                Wrappers.<SensitiveWord>lambdaQuery().eq(SensitiveWord::getEnabled, 1));
+        // 逐词插入前缀树，词面长度决定树的深度
+        for (SensitiveWord word : words) {
+            // 防御脏数据：词面为空的记录无法构建路径
+            if (word.getWord() == null || word.getWord().isBlank()) {
+                // 空词跳过，避免出现“空串命中”的诡异结果
+                continue;
+            }
+            // 从根节点开始挂载这个词的字符链
+            Node node = newRoot;
+            // 逐字符沿树下行，字符本身就是路径
+            for (char ch : word.getWord().toCharArray()) {
+                // 子节点不存在就新建，存在则复用（相同前缀的词共享路径）
+                node = node.children.computeIfAbsent(ch, k -> new Node());
+            }
+            // 打结束标记：从根到该节点的路径构成一个完整敏感词
+            node.end = true;
+            // 记录该词的处置动作，null 按 1（拦截）处理
+            node.action = word.getAction() == null ? 1 : word.getAction();
+            // 记录原始词面，命中时回传给上层做统计与展示
+            node.word = word.getWord();
+        }
+        // 原子替换根节点：此后进入的 filter() 读到的是新树
+        this.root = newRoot;
+        // 打印本次加载条数（此处是查库条数，含被跳过的空词记录）
+        log.info("敏感词库已加载 {} 条", words.size());
+    }
 
 
     public record FilterResult(boolean blocked, String text, List<String> hits) {

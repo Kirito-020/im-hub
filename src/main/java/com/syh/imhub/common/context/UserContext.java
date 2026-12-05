@@ -14,6 +14,10 @@ public class UserContext {
         public boolean isAgent() {
             return "AGENT".equals(role) || "SUPERVISOR".equals(role) || "ADMIN".equals(role);
         }
+
+        public boolean isAdmin() {
+            return "ADMIN".equals(role);
+        }
     }
 
 
