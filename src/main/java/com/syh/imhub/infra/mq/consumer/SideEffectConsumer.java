@@ -46,7 +46,7 @@ public class SideEffectConsumer {
             JsonNode payload = envelope.payload();
             long conversationId = payload.get("conversationId").asLong();
             JsonNode data = payload.get("data");
-            long senderId = data.get("sender").asLong();
+            long senderId = data.get("senderId").asLong();
             // 接收人列表转成 Long 集合（JsonNode 需要显式指定元素类型）
             List<Long> memberIds = objectMapper.convertValue(payload.path("memberIds"),
                     objectMapper.getTypeFactory().constructCollectionType(List.class, Long.class));

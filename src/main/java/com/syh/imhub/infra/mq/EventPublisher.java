@@ -81,7 +81,7 @@ public class EventPublisher {
         }
     }
 
-    private void sendNow(OutboxMessage outbox, String json) {
+    public void sendNow(OutboxMessage outbox, String json) {
         //异步发送
         KafkaTemplate.send(outbox.getTopic(), outbox.getMsgKey(), json)
                 .whenComplete((result, ex) -> {

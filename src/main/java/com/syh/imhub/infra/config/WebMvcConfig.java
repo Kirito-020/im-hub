@@ -1,8 +1,10 @@
 package com.syh.imhub.infra.config;
 
 import com.syh.imhub.infra.interceptor.AuthInterceptor;
+import com.syh.imhub.infra.interceptor.TraceIdInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -13,16 +15,19 @@ import java.nio.file.Paths;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
+    private final TraceIdInterceptor traceIdInterceptor;
     private final String uploadDir;
 
-    public WebMvcConfig(AuthInterceptor authInterceptor, @Value("${im.upload.dir}") String uploadDir) {
+    public WebMvcConfig(AuthInterceptor authInterceptor, TraceIdInterceptor traceIdInterceptor, @Value("${im.upload.dir}") String uploadDir) {
         this.authInterceptor = authInterceptor;
+        this.traceIdInterceptor = traceIdInterceptor;
         this.uploadDir = uploadDir;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(authInterceptor)
+        registry.addInterceptor(traceIdInterceptor).order(0).addPathPatterns("/api/**");
+        registry.addInterceptor(authInterceptor).order(1)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/auth/login",
                         "/api/auth/register",
@@ -30,6 +35,17 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/health");
     }
 
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        // 只对 /api/** 生效；要带 Cookie 就必须用 allowedOriginPatterns 而不是 "*"
+        registry.addMapping("/api/**")
+                .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*")
+                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .allowedHeaders("*")
+                .exposedHeaders("X-Trace-Id")
+                .allowCredentials(true)
+                .maxAge(3600);
+    }
 
     /** 把上传目录映射到 /uploads/**，前端可直接用 URL 访问用户上传的图片/文件。参数 registry 由 Spring 注入；无返回值。 */
     @Override

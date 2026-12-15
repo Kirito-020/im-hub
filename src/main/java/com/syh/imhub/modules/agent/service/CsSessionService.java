@@ -582,4 +582,84 @@ public class CsSessionService {
                 "avgSatisfaction", ratingCount == 0 ? 0 : (double) ratingSum / ratingCount,
                 "online", presence.isOnline(agentId));
     }
+
+    public void heartbeat(Long agentId) {
+        presence.heartBeat(agentId);
+    }
+
+    public void agentDisconnected(Long userId) {
+        // 断连不立即释放：保留 90 秒心跳宽限期，重连后自动恢复；心跳过期由 AgentPresenceSweeper 统一处理
+    }
+
+    /**
+     * 自动分配：从 Redis 队列取一个会话，挑选负载最低的在线坐席，CAS 抢单。
+     */
+    // 自动分配单条会话：筛同技能组在线坐席 → 按负载升序 → 逐个 CAS，全失败则 10 秒后重试
+    // 参数 sessionId 会话 id；无返回值，异常向上抛给 AssignmentWorker 记账
+    public void tryAssign(Long sessionId) {
+        // 直接 selectById（不走 require），会话状态不对时安静返回，不抛异常
+        CsSession session = sessionMapper.selectById(sessionId);
+        // 会话不存在或已被接走/已结束，什么都不做
+        if (session == null || session.getStatus() != STATUS_QUEUED) {
+            // 状态已变（被抢/已结束），本轮不分配，也不抛异常打扰 worker
+            return;
+        }
+        // 候选坐席来源：同技能组的 AGENT / SUPERVISOR，且用户状态为 1（正常）
+        List<ImUser> agents = userMapper.selectList(Wrappers.<ImUser>lambdaQuery()
+                .in(ImUser::getRole, List.of("AGENT", "SUPERVISOR"))
+                .eq(ImUser::getStatus, 1)
+                .eq(ImUser::getSkillGroup, session.getSkillGroup()));
+
+        // 过滤后的候选坐席列表
+        List<ImUser> candidates = new ArrayList<>();
+        // 逐个检查在线状态与负载上限
+        for (ImUser agent : agents) {
+            // 心跳过期的坐席不参与分配（90 秒内无心跳视为离线）
+            if (!presence.isOnline(agent.getId())) {
+                // continue 到下一个坐席，连负载都不用查
+                continue;
+            }
+            // 该坐席当前进行中的会话数
+            int load = sessionMapper.countActiveByAgent(agent.getId());
+            // 未达到 maxSessions（默认 5）上限才可能接单
+            if (load < (agent.getMaxSessions() == null ? 5 : agent.getMaxSessions())) {
+                // 负载未达上限，纳入候选池
+                candidates.add(agent);
+            }
+        }
+        // 按当前负载升序排列，负载最低的坐席优先接；这里会再查一次库，保证排序用的是最新负载
+        candidates.sort(Comparator.comparingInt(a -> sessionMapper.countActiveByAgent(a.getId())));
+        // 依次尝试抢单：CAS 保证同一条会话最终只有一个坐席成功
+        for (ImUser candidate : candidates) {
+            // 条件 UPDATE，返回 1 表示这个坐席抢到了
+            int updated = sessionMapper.acceptCas(sessionId, candidate.getId());
+            // 抢到了才做后续的入会、通知、发事件
+            if (updated == 1) {
+                // 从排队 ZSet 移除（worker 已 pop 过，这里兜底清理）
+                redis.opsForZSet().remove(queueKey(session.getSkillGroup()), String.valueOf(sessionId));
+                // 坐席加入 IM 会话成员（角色 3）
+                conversationService.addMember(session.getConversationId(), candidate.getId(), 3);
+                // 会话内系统消息告知客户谁接入了
+                messageService.sendSystem(session.getConversationId(), "客服 " + candidate.getNickname() + " 已接入");
+                // WS 通知客户：已分配坐席（带坐席昵称）
+                registry.sendToUser(session.getUserId(), Map.of("type", "CS_ACCEPTED", "data", Map.of(
+                        "sessionId", sessionId, "agentId", candidate.getId(), "agentName", candidate.getNickname())));
+                // WS 通知坐席：自动分配给他一个会话，前端弹提醒
+                registry.sendToUser(candidate.getId(), Map.of("type", "CS_ASSIGNED", "data", Map.of(
+                        "sessionId", sessionId, "conversationId", session.getConversationId())));
+                // 站内信持久化给坐席
+                notificationService.push(candidate.getId(), "CS_ASSIGNED", "自动分配新会话",
+                        "用户 " + userName(session.getUserId()) + " 的会话已分配给你", sessionId);
+                // 发布 CS_ASSIGNED 事件（与人工接入的 CS_ACCEPTED 区分）
+                eventPublisher.publish(KafkaConfig.TOPIC_CS_EVENT, String.valueOf(sessionId), "CS_ASSIGNED",
+                        Map.of("sessionId", sessionId, "agentId", candidate.getId()));
+                // 分配完成，本轮结束
+                return;
+            }
+        }
+        // 没人接：放回队列，10 秒后再试
+        // score 设为 now + 10s，AssignmentWorker 下轮取到时会判断未到期而继续等待
+        redis.opsForZSet().add(queueKey(session.getSkillGroup()), String.valueOf(sessionId),
+                System.currentTimeMillis() + 10_000);
+    }
 }

@@ -27,4 +27,16 @@ public class PresenceService {
         redis.opsForValue().set(PREFIX + userId, "1", TTL);
     }
 
+    public void refresh(Long userId) {
+        // 只有原本就在线的用户才续期
+        if (Boolean.TRUE.equals(redis.hasKey(PREFIX + userId))) {
+            // 重置 TTL 为完整的 120 秒
+            redis.opsForValue().set(PREFIX + userId, "1", TTL);
+        }
+    }
+
+    public void offline(Long userId) {
+        // 直接删键，后续查询即判为离线
+        redis.delete(PREFIX + userId);
+    }
 }

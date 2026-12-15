@@ -480,4 +480,23 @@ public class MessageService {
         // 返回系统消息视图
         return vo;
     }
+
+    public void pushTyping(Long conversationId, Long userId) {
+        // 成员校验，避免非成员借接口向会话内发提示
+        conversationService.requireMember(conversationId, userId);
+        // 取昵称用于前端展示「某某正在输入」
+        ImUser user = userMapper.selectById(userId);
+        // 广播目标
+        List<Long> memberIds = conversationService.memberIds(conversationId);
+        // 提示内容：会话、用户、昵称
+        Map<String, Object> payload = Map.of("conversationId", conversationId, "userId", userId,
+                // 用户不存在时给空串，前端只显示「正在输入」
+                "name", user == null ? "" : user.getNickname());
+        // 先推本实例的连接（正在输入丢一条无副作用）
+        registry.sendToUsers(memberIds, Map.of("type", "TYPING", "conversationId", conversationId, "data", payload));
+        // 再投 Kafka，让其它实例上的成员也能收到
+        eventPublisher.publish(KafkaConfig.TOPIC_DISPATCH, String.valueOf(conversationId), "IM_TYPING",
+                // 事件类型 TYPING
+                new DispatchPayload("TYPING", conversationId, memberIds, payload));
+    }
 }

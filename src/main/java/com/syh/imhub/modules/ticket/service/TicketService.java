@@ -481,4 +481,64 @@ public class TicketService {
                 remark == null ? "备注" : remark);
         return detail(operatorId, role, id);
     }
+
+    // SLA 超时升级：把优先级向 P1 提一级、置 sla_breached = 1、通知处理人与主管，并移出 ZSet
+    // 参数 ticketId 工单 id、reason 升级原因；无返回值，重复投递/终态工单只做 ZSet 清理由
+    @Transactional
+    public void applySlaUpgrade(Long ticketId, String reason) {
+        // 重新读库，避免用消费时刻的过期快照
+        Ticket ticket = ticketMapper.selectById(ticketId);
+        // 工单不存在或已解决/已关闭：清掉 ZSet 残留后返回，不再升级
+        if (ticket == null || RESOLVED.equals(ticket.getStatus()) || CLOSED.equals(ticket.getStatus())) {
+            // 移除 ZSet 成员，防止调度器每 30 秒反复捞到同一条已终态工单
+            redis.opsForZSet().remove("tk:sla:pending", String.valueOf(ticketId));
+            // 终态工单只做 ZSet 清理，不再升级优先级
+            return;
+        }
+        // 已经标记过超时（多实例或 Kafka 重复投递）：只清理 ZSet，保持幂等
+        if (ticket.getSlaBreached() != null && ticket.getSlaBreached() == 1) {
+            // 已经升级过：多实例/重复投递时保持幂等
+            // 同样只做 ZSet 清理，不重复提级、不重复通知
+            redis.opsForZSet().remove("tk:sla:pending", String.valueOf(ticketId));
+            // 直接 return，不重复提级、不重复通知
+            return;
+        }
+        // 当前优先级，空值按默认 P2 处理
+        int current = ticket.getPriority() == null ? 2 : ticket.getPriority();
+        // 超时升级只提一级：优先级数字减 1，最低封顶在 P1（1），不越界
+        int priority = Math.max(1, current - 1); // P1 最高、P4 最低，超时应该向 P1 靠拢
+        // 增量更新对象：只改优先级与超时标记
+        Ticket update = new Ticket();
+        // 指定工单
+        update.setId(ticketId);
+        // 写入提级后的优先级
+        update.setPriority(priority);
+        // 标记已超时升级，防止重复处理
+        update.setSlaBreached(1);
+        // 更新工单
+        ticketMapper.updateById(update);
+        // 写 SLA_UPGRADE 日志，operatorId 固定 0 表示系统操作
+        writeLog(ticketId, "SLA_UPGRADE", ticket.getStatus(), ticket.getStatus(), 0L,
+                reason == null ? "SLA 超时自动升级" : reason);
+        // 有处理人时先通知处理人本人
+        if (ticket.getAssigneeId() != null) {
+            // 站内信告知处理人工单已升级及其新优先级
+            notificationService.push(ticket.getAssigneeId(), "SLA_WARN", "工单 SLA 超时",
+                    ticket.getTicketNo() + " 已升级为 P" + priority, ticketId);
+        }
+        // 再把升级情况同步给所有主管/管理员，便于人工兜底
+        List<ImUser> supervisors = userMapper.selectList(Wrappers.<ImUser>lambdaQuery()
+                .in(ImUser::getRole, List.of("SUPERVISOR", "ADMIN")));
+        // 逐个主管发通知（不区分在线状态，走站内信）
+        for (ImUser supervisor : supervisors) {
+            // 通知内容与处理人一致
+            notificationService.push(supervisor.getId(), "SLA_WARN", "工单 SLA 超时",
+                    ticket.getTicketNo() + " 已升级为 P" + priority, ticketId);
+        }
+        // 发布 TICKET_SLA_UPGRADE 事件，payload 带上新优先级
+        eventPublisher.publish(KafkaConfig.TOPIC_TICKET_EVENT, String.valueOf(ticketId), "TICKET_SLA_UPGRADE",
+                Map.of("ticketId", ticketId, "priority", priority));
+        // 升级完成，移出 SLA ZSet，避免下一轮继续触发
+        redis.opsForZSet().remove("tk:sla:pending", String.valueOf(ticketId));
+    }
 }

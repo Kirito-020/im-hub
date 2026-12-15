@@ -92,4 +92,19 @@ public class WsSessionRegistry {
         Set<WebSocketSession> set = sessions.get(userId);
         return set != null && !set.isEmpty();
     }
+
+    public void unregister(Long userId, WebSocketSession session) {
+        // 取该用户的连接集合
+        Set<WebSocketSession> set = sessions.get(userId);
+        // 集合存在才需要处理
+        if (set != null) {
+            // 移除这条连接
+            set.remove(session);
+            // 最后一个连接也断了，整个用户条目可以删掉
+            if (set.isEmpty()) {
+                // 删除空集合，防止 Map 无限增长
+                sessions.remove(userId);
+            }
+        }
+    }
 }
