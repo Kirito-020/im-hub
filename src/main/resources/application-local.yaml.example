@@ -1,0 +1,11 @@
+# 复制为 application-local.yaml 后填入自己的本地配置。
+# application-local.yaml 已被 .gitignore 排除，不要提交到 GitHub。
+spring:
+  datasource:
+    username: root
+    password: your_mysql_password_here
+
+im:
+  jwt:
+    # 至少 32 个字符的随机字符串；生产环境务必替换
+    secret: please-change-me-to-a-random-32-byte-secret
