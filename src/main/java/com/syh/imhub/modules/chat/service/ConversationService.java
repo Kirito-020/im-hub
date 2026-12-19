@@ -243,7 +243,8 @@ public class ConversationService {
         //bizkey
         conversation.setBizKey("group:" + UUID.randomUUID());
         //群名
-        conversation.setTitle(req.title() == null ? "新的群聊" : req.title().trim());
+        conversation.setTitle(req.title() == null || req.title().isBlank()
+                ? "新的群聊" : req.title().trim());
         //群主是创建者
         conversation.setOwnerId(userId);
         //状态

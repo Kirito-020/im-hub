@@ -2,6 +2,7 @@ package com.syh.imhub.infra.config;
 
 import com.syh.imhub.infra.ws.ImWebSocketHandler;
 import com.syh.imhub.infra.ws.WsHandshakeInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
@@ -14,17 +15,20 @@ import org.springframework.web.socket.server.standard.ServletServerContainerFact
 public class WebSocketConfig implements WebSocketConfigurer {
     private final ImWebSocketHandler handler;
     private final WsHandshakeInterceptor interceptor;
+    private final String allowedOrigins;
 
-    public WebSocketConfig(ImWebSocketHandler handler, WsHandshakeInterceptor interceptor) {
+    public WebSocketConfig(ImWebSocketHandler handler, WsHandshakeInterceptor interceptor,
+                           @Value("${im.ws.allowed-origins:http://localhost:*,http://127.0.0.1:*}") String allowedOrigins) {
         this.handler = handler;
         this.interceptor = interceptor;
+        this.allowedOrigins = allowedOrigins;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws")
                 .addInterceptors(interceptor)
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns(allowedOrigins.split(","));
     }
 
     /** Servlet 容器的 WebSocket 参数：单条消息缓冲 256KB、空闲 120 秒断开。返回容器配置工厂 Bean。 */

@@ -5,10 +5,13 @@ server:
 spring:
   application:
     name: im-hub-server
+  profiles:
+    # 本地真实密码放在 application-local.yaml（已在 .gitignore 中排除）
+    active: ${SPRING_PROFILES_ACTIVE:local}
   datasource:
     url: jdbc:mysql://localhost:3306/im_hub?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: ${DB_USER:root}
-    password: ${DB_PASSWORD:6666}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   data:
     redis:
@@ -50,14 +53,23 @@ mybatis-plus:
     db-config:
       id-type: auto
 
+springdoc:
+  api-docs:
+    version: OPENAPI_3_0
+  swagger-ui:
+    path: /swagger-ui.html
+
 im:
   instance-id: ${IM_INSTANCE_ID:node-1}
   jwt:
-    secret: ${JWT_SECRET:im-hub-dev-secret-please-change-me-32bytes-minimum}
+    secret: ${JWT_SECRET:}
     access-ttl: 15m
     refresh-ttl: 7d
   ws:
     ticket-ttl: 30s
+    allowed-origins: http://localhost:*,http://127.0.0.1:*
+  seed:
+    enabled: true
   sla: { p1: 4h, p2: 8h, p3: 24h, p4: 72h }
   rate-limit: { msg-per-10s: 10 }
   upload:

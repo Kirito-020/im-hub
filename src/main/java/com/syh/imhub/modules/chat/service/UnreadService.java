@@ -8,7 +8,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class UnreadService {
@@ -47,27 +46,16 @@ public class UnreadService {
     }
 
     public int getUnreadMessageCount(Long userId) {
-        //先读缓存
-        Map<Object, Object> entries = redis.opsForHash().entries(key(userId));
-        int sum=0;
-        //缓存不为空直接累加返回
-        if (!entries.isEmpty()){
-            for (Object value : entries.values()) {
-                try {
-                    sum += Integer.parseInt(value.toString());
-                } catch (NumberFormatException ignored) {
-
-                }
-            }
-            return sum;
-        }
-        //缓存为空，取数据库数据
+        // 逐个会话取值：get() 会优先读缓存、缓存缺失时回源数据库，
+        // 不能因为 Redis Hash 非空就直接返回，否则重启后只恢复了部分会话会少算未读。
+        int sum = 0;
         List<ImConversationMember> members = memberMapper.selectList
-                (Wrappers.<ImConversationMember>lambdaQuery().eq(ImConversationMember::getUserId, userId));
-        //计算未读消息总数
-        for(ImConversationMember member : members){
-            sum += imMessageMapper.countUnread(userId, member.getConversationId(),
-                    member.getReadSeq() == null ? 0 : member.getReadSeq());
+                (Wrappers.<ImConversationMember>lambdaQuery()
+                        .eq(ImConversationMember::getUserId, userId)
+                        .isNull(ImConversationMember::getLeftAt));
+        for (ImConversationMember member : members) {
+            long readSeq = member.getReadSeq() == null ? 0 : member.getReadSeq();
+            sum += get(userId, member.getConversationId(), readSeq);
         }
         return sum;
     }

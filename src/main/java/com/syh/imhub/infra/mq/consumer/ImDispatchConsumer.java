@@ -33,9 +33,17 @@ public class ImDispatchConsumer {
 
     @KafkaListener(topics = "im.message.dispatch", groupId = "im-dispatch-${im.instance-id}")
     public void onMessage(String value , Acknowledgment ack) {
+        EventEnvelope envelope;
         try {
             //反序列化为envelope
-            EventEnvelope envelope = objectMapper.readValue(value, EventEnvelope.class);
+            envelope = objectMapper.readValue(value, EventEnvelope.class);
+        } catch (Exception e) {
+            // 坏 JSON 无法通过重试修复，记录后 ack，避免卡住分区
+            log.error("dispatch 消息解析失败 value={}", value, e);
+            ack.acknowledge();
+            return;
+        }
+        try {
             //只处理其他实例发送的消息
             if (!instanceId.equals(envelope.instanceId())) {
                 DispatchPayload payload = objectMapper.convertValue(envelope.payload(), DispatchPayload.class);
@@ -53,7 +61,7 @@ public class ImDispatchConsumer {
                     default -> null;
                 };
                 //类型有效才能推 WS
-                if (wsType != null && !payload.memberIds().isEmpty()) {
+                if (wsType != null && payload.memberIds() != null && !payload.memberIds().isEmpty()) {
                     // 推送消息
                     for(Long userId : payload.memberIds()){
                         registry.sendToUser(userId, Map.of(
@@ -63,10 +71,10 @@ public class ImDispatchConsumer {
                     }
                 }
             }
-        } catch (Exception e) {
-            log.warn("dispatch 消费失败", e.getMessage());
-        } finally {
+            // 只有正常处理完才提交位点，失败交给容器重试
             ack.acknowledge();
+        } catch (Exception e) {
+            log.warn("dispatch 消费失败 type={} value={}", envelope.eventType(), value, e);
         }
     }
 }

@@ -7,6 +7,7 @@ import com.syh.imhub.common.exception.BizException;
 import com.syh.imhub.common.exception.ErrorCode;
 import com.syh.imhub.common.result.R;
 import com.syh.imhub.infra.ws.PresenceService;
+import com.syh.imhub.modules.agent.service.AgentPresenceService;
 import com.syh.imhub.modules.auth.service.AuthService;
 import com.syh.imhub.modules.user.entity.ImUser;
 import com.syh.imhub.modules.user.mapper.ImUserMapper;
@@ -21,11 +22,14 @@ import java.util.Map;
 public class UserController {
     private final ImUserMapper userMapper;
     private final PresenceService presence;
+    private final AgentPresenceService agentPresence;
     private final AuthService authService;
 
-    public UserController(ImUserMapper userMapper, PresenceService presence, AuthService authService) {
+    public UserController(ImUserMapper userMapper, PresenceService presence,
+                          AgentPresenceService agentPresence, AuthService authService) {
         this.userMapper = userMapper;
         this.presence = presence;
+        this.agentPresence = agentPresence;
         this.authService = authService;
     }
 
@@ -54,6 +58,10 @@ public class UserController {
     }
 
     private UserBrief toBrief(ImUser user) {
+        // 坐席的 online 必须看 cs:agent:hb 心跳，不能看普通用户的 im:online；
+        // 否则坐席把开关切到离线、但 WS 还连着时，转接列表仍会显示在线，点转接却 409。
+        boolean agentRole = "AGENT".equals(user.getRole()) || "SUPERVISOR".equals(user.getRole());
+        boolean online = agentRole ? agentPresence.isOnline(user.getId()) : presence.isOnline(user.getId());
         return new UserBrief(
                 user.getId(),
                 user.getUsername(),
@@ -61,7 +69,7 @@ public class UserController {
                 user.getAvatar(),
                 user.getRole(),
                 user.getSkillGroup(),
-                presence.isOnline(user.getId()),
+                online,
                 user.getMaxSessions()
         );
     }

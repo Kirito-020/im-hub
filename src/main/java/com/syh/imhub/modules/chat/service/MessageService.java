@@ -126,7 +126,7 @@ public class MessageService {
         }
         //非文本消息必须带合法附件地址
         if(type !=1){
-            String url = String.valueOf(req.extra().getOrDefault("url", ""));
+            String url = String.valueOf(extra.getOrDefault("url", ""));
             // 只允许站内 /uploads/ 相对路径，挡住 http(s)、file: 等外链与目录穿越
             if(!url.matches("^/uploads/[A-Za-z0-9/_.\\-]+$")){
                 throw BizException.of(ErrorCode.PARAM_INVALID,"附件地址不合法");
@@ -227,13 +227,13 @@ public class MessageService {
     }
 
     private long nextSeq(Long conversationId) {
-        String key = "im:seq" + conversationId;
-        //判断redis是否存在该会话的seq
-        Boolean exists = redis.hasKey(key);
-        //不存在时去数据库查，然后存入redis
-        if (!exists) {
-            long max = messageMapper.selectMaxSeq(conversationId);
-            redis.opsForValue().setIfAbsent(key, String.valueOf(max));
+        String key = "im:seq:" + conversationId;
+        // 以数据库最大 seq 为下限：Redis 里可能是旧版本/另一个实例留下的过期值，
+        // 直接 INCR 会生成已存在的 seq，触发 uk_conv_seq 冲突。
+        long max = messageMapper.selectMaxSeq(conversationId);
+        String cached = redis.opsForValue().get(key);
+        if (cached == null || parseLong(cached) < max) {
+            redis.opsForValue().set(key, String.valueOf(max));
         }
         //redis自增
         Long seq = redis.opsForValue().increment(key);
@@ -242,6 +242,14 @@ public class MessageService {
             return messageMapper.selectMaxSeq(conversationId) + 1;
         }
         return seq;
+    }
+
+    private long parseLong(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private Map<Long, ImUser> userOf(List<ImMessage> messages) {
@@ -395,15 +403,17 @@ public class MessageService {
             target = maxSeq;
         }
         //只有向前推进时才能写进库中
-        if(member.getReadSeq() == null || member.getReadSeq() < target){
+        long oldReadSeq = member.getReadSeq() == null ? 0L : member.getReadSeq();
+        boolean advanced = oldReadSeq < target;
+        if(advanced){
             //更新已读位置
             ImConversationMember update = new ImConversationMember();
             update.setId(member.getId());
             update.setReadSeq(target);
             memberMapper.updateById(update);
+            // 只有 readSeq 真正前进时才清未读；否则旧 READ 重试会把新消息的未读一起清掉
+            unreadService.reset(userId, conversationId);
         }
-        //清除redis未读缓存
-        unreadService.reset(userId, conversationId);
         //广播目标成员
         List<Long> memberIds = conversationService.memberIds(conversationId);
         //广播内容

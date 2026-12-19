@@ -10,6 +10,7 @@ import com.syh.imhub.modules.user.entity.ImUser;
 import com.syh.imhub.modules.user.mapper.ImUserMapper;
 import jakarta.validation.Valid;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -58,7 +59,12 @@ public class AuthService {
         user.setMaxSessions("AGENT".equals(role) ? 5 : 1);
         user.setStatus(1);
         //保存用户
-        imUserMapper.insert(user);
+        try {
+            imUserMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            // 并发注册同一用户名时，selectCount 可能都通过，最终由唯一索引兜底
+            throw BizException.of(ErrorCode.CONFLICT, "用户已存在");
+        }
         //注册即登录，直接签发 JWT，前端不必再调用登录接口
         return issue(user);
     }

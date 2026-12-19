@@ -274,13 +274,18 @@ public class TicketService {
     public TicketVO assign(Long operatorId, Long id, Long assigneeId) {
         //先确认工单存在
         Ticket ticket = requireTicket(id);
-        if(CLOSED.equals(ticket.getStatus())){
-            throw BizException.of(ErrorCode.CONFLICT, "工单已关闭，不能指派人");
+        if(CLOSED.equals(ticket.getStatus()) || RESOLVED.equals(ticket.getStatus())){
+            throw BizException.of(ErrorCode.CONFLICT, "工单已关闭/已解决，不能重新指派");
         }
         //校验处理人是否存在
         ImUser user = userMapper.selectById(assigneeId);
         if (user == null) {
             throw BizException.of(ErrorCode.NOT_FOUND, "处理人不存在");
+        }
+        // 处理人必须是客服/主管/管理员，普通用户没有工单处理入口
+        if (!"AGENT".equals(user.getRole()) && !"SUPERVISOR".equals(user.getRole())
+                && !"ADMIN".equals(user.getRole())) {
+            throw BizException.of(ErrorCode.PARAM_INVALID, "只能指派给客服、主管或管理员");
         }
         // 记录分配前的状态，写流转日志用
         String from = ticket.getStatus();
@@ -447,6 +452,8 @@ public class TicketService {
                 .set(Ticket::getStatus, REOPENED)
                 .set(Ticket::getResolvedAt, null)
                 .set(Ticket::getClosedAt, null)
+                // 重开后必须清掉超时标记，否则 applySlaUpgrade 会把它当成已升级过直接跳过
+                .set(Ticket::getSlaBreached, 0)
                 .set(Ticket::getRespondDueAt, respondDue)
                 .set(Ticket::getResolveDueAt, resolveDue));
         // 写 REOPEN 日志，备注为空时用「重新打开」

@@ -291,7 +291,7 @@ public class CsSessionService {
         int max = agent == null || agent.getMaxSessions() == null ? 5 : agent.getMaxSessions();
         //判断会话是否超过坐席最大会话数
         if(sessionMapper.countActiveByAgent(agentId) >= max){
-            throw BizException.of(ErrorCode.CONFLICT, "你手上的会话已达上限（\" + max + \"），请先结束部分会话");
+            throw BizException.of(ErrorCode.CONFLICT, "你手上的会话已达上限（" + max + "），请先结束部分会话");
         }
         //CAS抢单：只有当会话的agent_id 为空时，才将 agent_id 更新为指定的 agentId
         int updated = sessionMapper.acceptCas(sessionId, agentId);
@@ -332,6 +332,11 @@ public class CsSessionService {
         ImUser targetAgent = userMapper.selectById(targetAgentId);
         if(targetAgent == null){
             throw BizException.of(ErrorCode.NOT_FOUND, "目标坐席不存在");
+        }
+        // 只有客服角色可以接手，普通用户/管理员没有客服工作台
+        if(!"AGENT".equals(targetAgent.getRole()) && !"SUPERVISOR".equals(targetAgent.getRole())
+                && !"ADMIN".equals(targetAgent.getRole())){
+            throw BizException.of(ErrorCode.PARAM_INVALID, "只能转接给客服、主管或管理员");
         }
         //目标坐席必须在线
         if(!presence.isOnline(targetAgentId)){
@@ -406,6 +411,11 @@ public class CsSessionService {
         conversation.setStatus(3);
         conversationMapper.updateById(conversation);
 
+        // 结束会话后把归属坐席移出 IM 会话，避免会话已结束后双方还能继续收发消息
+        if (session.getAgentId() != null) {
+            conversationService.leave(session.getConversationId(), session.getAgentId());
+        }
+
         //会话内系统消息：会话结束
         messageService.sendSystem(session.getConversationId(), "会话已结束");
         // WS 推给客户，satisfactionPending 提示前端弹出评价框
@@ -424,6 +434,14 @@ public class CsSessionService {
         //会话不属于当前用户就不能评价
         if(!Objects.equals(session.getUserId(), userId)){
             throw BizException.of(ErrorCode.CONFLICT, "无权限评价");
+        }
+        // 只有已结束会话才能评价，避免排队中/进行中被刷评分
+        if(session.getStatus() != STATUS_ENDED){
+            throw BizException.of(ErrorCode.CONFLICT, "会话结束后才能评价");
+        }
+        // 已经评价过就不允许覆盖，保证满意度统计口径稳定
+        if(session.getSatisfaction() != null){
+            throw BizException.of(ErrorCode.CONFLICT, "该会话已评价");
         }
         //stars 必须在 1-5 之间
         if(stars < 1 || stars > 5){
@@ -482,6 +500,9 @@ public class CsSessionService {
                 .eq(CsSession::getStatus, STATUS_ACTIVE));
         // 逐条重新入队，客户会在 IM 里看到「客服已离线」提示
         for (CsSession session : active) {
+            // 先把原坐席从 IM 会话成员中移除，否则他离线后仍能收消息/发消息，
+            // 新坐席接入后一个会话里会出现两个客服成员。
+            conversationService.leave(session.getConversationId(), agentId);
             // 清空坐席并重新入队，等待其他坐席接手或原坐席重连后再抢
             requeue(session, "客服已离线，正在为你重新分配客服…");
         }
@@ -588,7 +609,8 @@ public class CsSessionService {
     }
 
     public void agentDisconnected(Long userId) {
-        // 断连不立即释放：保留 90 秒心跳宽限期，重连后自动恢复；心跳过期由 AgentPresenceSweeper 统一处理
+        // 断连不立即释放：保留 90 秒心跳宽限期，重连后自动恢复；
+        // 超过宽限期仍未重连的坐席由 AgentPresenceSweeper 统一释放会话。
     }
 
     /**
