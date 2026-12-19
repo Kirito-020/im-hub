@@ -123,4 +123,3 @@ java -jar target/im-hub-server-0.0.1-SNAPSHOT.jar
 
 本项目仅用于学习和演示，如需开源请根据实际情况补充 License。
 
-11
