@@ -105,8 +105,13 @@ java -jar target/im-hub-server-0.0.1-SNAPSHOT.jar
 
 ## 访问
 
-- 接口文档：`http://127.0.0.1:8081/swagger-ui.html`
+- 接口文档（Knife4j，推荐）：`http://127.0.0.1:8081/doc.html`
+- 接口文档（Swagger UI）：`http://127.0.0.1:8081/swagger-ui.html`
+- OpenAPI 原始 JSON：`http://127.0.0.1:8081/v3/api-docs`
 - 健康检查：`http://127.0.0.1:8081/api/health`
+
+> 两套 UI 共用同一份 OpenAPI 文档。Knife4j 带中文菜单、离线文档导出和调试面板；
+> Swagger UI 是 springdoc 原生界面。二者可同时使用，互不影响。
 
 ## 配置说明
 
