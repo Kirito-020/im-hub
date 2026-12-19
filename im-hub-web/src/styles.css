@@ -1,0 +1,1284 @@
+/*
+ * styles.css —— 全局样式：设计变量、应用外壳、聊天/工作台三栏、登录页、工单/管理页与响应式断点。
+ * 被谁使用：main.ts 在 Element Plus 样式之后引入，因此这里的变量和类可以覆盖组件库默认外观。
+ * 关键边界：颜色/圆角/阴影集中在 :root；聊天和工作台用 CSS Grid 分栏；760px 以下切换为移动端
+ * 底部导航和单栏聊天（mobile-chat-open 控制会话列表/聊天面板切换）；.open/.warn/.danger/.success
+ * 等修饰类只表达状态外观，业务状态仍以组件数据为准。
+ */
+
+/* 设计令牌：品牌色、背景/文字/状态色、圆角、阴影，以及 Element Plus 主题覆盖。 */
+:root {
+  --brand: #4f7cff;
+  --brand-dark: #3b63e0;
+  --brand-soft: #eef2ff;
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #f7f8fc;
+  --line: #e6e9f2;
+  --text: #1c2333;
+  --muted: #7a839a;
+  --success: #16a34a;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --radius: 14px;
+  --shadow: 0 10px 30px rgba(23, 43, 99, 0.08);
+  --el-color-primary: #4f7cff;
+  --el-border-radius-base: 10px;
+}
+
+/* 全局盒模型重置，保证 padding/border 不会撑破声明的宽高。 */
+* {
+  box-sizing: border-box;
+}
+
+/* 让 html、body 和挂载点撑满视口，供内部滚动容器计算高度。 */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+/* 全局字体、背景色、文字色和字体平滑。 */
+body {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 按钮样式重置：继承字体和颜色，去掉默认边框与背景。 */
+button {
+  font: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+}
+
+/* ---------- 布局 ---------- */
+/* 应用外壳：纵向排列顶栏、主内容区和移动端底部导航，占满动态视口高度。 */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* 顶部栏：吸顶、半透明毛玻璃背景，固定 60px 高。 */
+.app-header {
+  height: 60px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 20px;
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+/* 品牌区：Logo 与产品名横向排列，可点击回消息页。 */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 168px;
+}
+
+/* 品牌 Logo：渐变底色、圆角和居中文字。 */
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f7cff, #8b5cf6);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  letter-spacing: 0.5px;
+}
+
+/* 产品名称排版。 */
+.brand-name {
+  font-weight: 650;
+  font-size: 15px;
+  letter-spacing: 0.2px;
+}
+
+/* 桌面端主导航横向排列，占据顶栏中间剩余空间。 */
+.top-nav {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+
+/* 导航项基础样式：图标与文字横排、圆角、过渡。 */
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  transition: all 0.15s ease;
+}
+
+/* 导航项悬停态：浅色底 + 主文字色。 */
+.nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* 当前路由对应的导航项高亮。 */
+.nav-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* 顶栏右侧工具区：连接状态、通知、用户菜单。 */
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* WebSocket 状态灯基础样式：默认灰色圆点。 */
+.ws-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  box-shadow: 0 0 0 3px rgba(203, 213, 225, 0.3);
+}
+
+/* 连接正常：绿色状态灯。 */
+.ws-dot.open {
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+}
+
+/* 正在连接：黄色状态灯。 */
+.ws-dot.connecting {
+  background: var(--warn);
+}
+
+/* 已断开：红色状态灯。 */
+.ws-dot.closed {
+  background: var(--danger);
+}
+
+/* 顶栏图标按钮：固定方形、浅色底。 */
+.icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  background: var(--surface-2);
+}
+
+/* 用户信息胶囊：头像 + 昵称/角色。 */
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+/* 圆形头像，昵称首字居中。 */
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 昵称与角色纵向排列。 */
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+/* 用户昵称。 */
+.user-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 用户角色的小号弱化文字。 */
+.user-role {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.4px;
+}
+
+/* 通用红色数字角标。 */
+.badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* 圆点角标：绝对定位到图标右上角。 */
+.badge.dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+}
+
+/* 主内容区：占满剩余高度，内部页面自行滚动。 */
+.app-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 底部导航默认隐藏，仅在移动端断点显示。 */
+.bottom-nav {
+  display: none;
+}
+
+/* ---------- 通用面板 ---------- */
+/* 通用卡片面板：白底、细边框、圆角和阴影。 */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* 普通页面容器：全高、内边距、自身滚动。 */
+.page {
+  height: 100%;
+  padding: 18px;
+  overflow: auto;
+}
+
+/* 页面主标题。 */
+.page-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+/* 页面副标题/说明文字。 */
+.page-sub {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* 空状态提示：居中的弱化文字。 */
+.empty-hint {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 24px 0;
+  text-align: center;
+}
+
+/* 通知弹层：限高并内部滚动。 */
+.notice-panel {
+  max-height: 360px;
+  overflow: auto;
+}
+
+/* 通知头部：标题和全部已读左右分布。 */
+.notice-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* 单条通知：下划虚线分隔。 */
+.notice-item {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+/* 通知标题。 */
+.notice-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 通知正文。 */
+.notice-content {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 0;
+}
+
+/* 通知时间。 */
+.notice-time {
+  font-size: 11px;
+  color: #a0a8bd;
+}
+
+/* ---------- 聊天 ---------- */
+/* 聊天页两栏布局：固定 320px 会话栏 + 自适应聊天区。 */
+.chat-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  height: 100%;
+  background: var(--surface);
+}
+
+/* 会话列表栏：纵向排列头部、搜索和列表。 */
+.conv-pane {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 会话栏头部：标题与操作按钮。 */
+.conv-head {
+  padding: 16px 16px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* 会话栏标题。 */
+.conv-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* 会话搜索框容器。 */
+.conv-search {
+  padding: 0 14px 10px;
+}
+
+/* 会话列表：占满剩余高度并独立滚动。 */
+.conv-list {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 8px 12px;
+}
+
+/* 单个会话项：头像 + 内容 + 未读角标。 */
+.conv-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  align-items: center;
+  transition: background 0.15s ease;
+}
+
+/* 会话项悬停态。 */
+.conv-item:hover {
+  background: var(--surface-2);
+}
+
+/* 当前打开会话的高亮态。 */
+.conv-item.active {
+  background: var(--brand-soft);
+}
+
+/* 会话头像：圆角方形、居中首字。 */
+.conv-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+/* 会话文字区：允许收缩以触发省略号。 */
+.conv-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 标题行：名称与时间两端对齐。 */
+.conv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* 会话名称：单行省略。 */
+.conv-name {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 会话最后时间：小号弱化、不收缩。 */
+.conv-time {
+  font-size: 11px;
+  color: #a0a8bd;
+  flex: 0 0 auto;
+}
+
+/* 最后消息预览：单行省略。 */
+.conv-preview {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+/* 聊天面板：纵向排列头部、消息区、输入区。 */
+.chat-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-2);
+}
+
+/* 聊天头部：固定 64px，左右分布。 */
+.chat-head {
+  height: 64px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* 聊天头部左侧：返回、头像、名称/状态。 */
+.chat-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 会话名称。 */
+.chat-name {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+/* 在线状态/输入中文案。 */
+.chat-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 消息区：占满剩余高度、独立滚动，消息纵向排列。 */
+.message-area {
+  flex: 1;
+  overflow: auto;
+  padding: 18px 20px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 日期分割线：居中弱化文字。 */
+.day-divider {
+  text-align: center;
+  font-size: 11px;
+  color: #9aa3b8;
+  margin: 8px 0;
+}
+
+/* 消息行：头像 + 内容横向排列。 */
+.msg-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+/* 消息内容最大宽度 72%，避免长消息铺满整行。 */
+.msg-row > div:last-child {
+  min-width: 0;
+  max-width: 72%;
+}
+
+/* 自己的消息：内容右对齐。 */
+.msg-row.mine > div:last-child {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* 自己的消息：头像移到右侧。 */
+.msg-row.mine {
+  flex-direction: row-reverse;
+}
+
+/* 对方消息气泡：白底、左上角小圆角形成尖角效果。 */
+.msg-bubble {
+  display: inline-block;
+  max-width: 100%;
+  padding: 10px 13px;
+  border-radius: 4px 16px 16px 16px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(30, 45, 80, 0.06);
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+/* 自己的消息气泡：品牌渐变底、白字、右上角小圆角。 */
+.msg-row.mine .msg-bubble {
+  background: linear-gradient(135deg, #4f7cff, #6f8bff);
+  color: #fff;
+  border-radius: 16px 4px 16px 16px;
+}
+
+/* 消息元信息：时间与发送状态。 */
+.msg-meta {
+  font-size: 11px;
+  color: #9aa3b8;
+  margin: 4px 2px 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 自己的消息元信息右对齐。 */
+.msg-row.mine .msg-meta {
+  justify-content: flex-end;
+}
+
+/* 系统消息：居中的灰色胶囊。 */
+.msg-system {
+  align-self: center;
+  background: rgba(120, 130, 155, 0.12);
+  color: #6b7488;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+/* 消息图片：限制最大宽度并显示为块级元素。 */
+.msg-image {
+  max-width: 240px;
+  border-radius: 10px;
+  display: block;
+}
+
+/* 文件消息链接/文本：图标与文件名横排。 */
+.msg-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+/* 对方输入中提示，固定高度避免布局跳动。 */
+.typing {
+  font-size: 12px;
+  color: var(--brand);
+  padding: 0 22px 6px;
+  height: 22px;
+}
+
+/* 输入区容器：顶部细线分隔、白底。 */
+.composer {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding: 10px 14px 14px;
+}
+
+/* 输入工具栏：表情、图片、文件按钮。 */
+.composer-tools {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 工具栏小按钮：浅色底、居中图标。 */
+.tool-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+}
+
+/* 输入行：textarea 与发送按钮底部对齐。 */
+.composer-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+/* 消息 textarea：自适应宽度、圆角、可纵向拉伸但限制高度。 */
+.composer textarea {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font: inherit;
+  resize: none;
+  min-height: 44px;
+  max-height: 120px;
+  outline: none;
+  background: var(--surface-2);
+}
+
+/* 输入框聚焦态：品牌色边框、白底。 */
+.composer textarea:focus {
+  border-color: var(--brand);
+  background: #fff;
+}
+
+/* 发送按钮：品牌渐变、44px 高。 */
+.send-btn {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #4f7cff, #6f8bff);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* 发送按钮禁用态：降低透明度并显示禁用光标。 */
+.send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- 工作台 ---------- */
+/* 工作台三栏布局：待接入 280px、我的会话 300px、聊天区自适应。 */
+.workbench {
+  display: grid;
+  grid-template-columns: 280px 300px minmax(0, 1fr);
+  height: 100%;
+}
+
+/* 工作台左/中栏：纵向排列头部和滚动列表。 */
+.wb-column {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+}
+
+/* 栏目标题行：标题与上线开关两端对齐。 */
+.wb-head {
+  padding: 14px 16px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* 栏目内的卡片列表：占满剩余高度并独立滚动。 */
+.wb-list {
+  flex: 1;
+  overflow: auto;
+  padding: 8px;
+}
+
+/* 排队/我的会话卡片。 */
+.wb-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+/* 当前选中会话卡片的高亮态。 */
+.wb-card.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* 卡片标题行：用户名与优先级/状态两端对齐。 */
+.wb-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* 卡片副信息：等宽、弱化文字。 */
+.wb-card-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* 通用标签：胶囊形状，默认品牌浅色。 */
+.tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/* 警告标签：排队/待处理状态。 */
+.tag.warn {
+  background: #fff7e6;
+  color: #b45309;
+}
+
+/* 危险标签：高优先级或 SLA 超时。 */
+.tag.danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* 成功标签：进行中/已解决等状态。 */
+.tag.success {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* 快捷回复区：可换行的按钮列表。 */
+.quick-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+
+/* 单条快捷回复：胶囊按钮、单行省略。 */
+.quick-chip {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 登录 ---------- */
+/* 登录页：左右两栏，左侧品牌介绍、右侧登录卡片；带径向渐变背景。 */
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  background: radial-gradient(circle at 12% 18%, #dfe7ff 0%, transparent 45%),
+    radial-gradient(circle at 82% 12%, #e9e2ff 0%, transparent 40%), #f6f8ff;
+}
+
+/* 登录页左侧介绍区：垂直居中、较大的留白。 */
+.login-hero {
+  padding: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+}
+
+/* 登录页主标题。 */
+.login-hero h1 {
+  font-size: 40px;
+  line-height: 1.2;
+  margin: 0;
+  letter-spacing: -0.5px;
+}
+
+/* 登录页介绍文案。 */
+.login-hero p {
+  color: #5b6580;
+  font-size: 15px;
+  line-height: 1.7;
+  max-width: 460px;
+}
+
+/* 三项卖点列表。 */
+.hero-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* 单个卖点：图标与文字横排。 */
+.hero-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  color: #3d4660;
+}
+
+/* 卖点图标容器：白色圆角方块和阴影。 */
+.hero-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(79, 124, 255, 0.15);
+}
+
+/* 登录卡片：居中、最大 420px、大圆角和阴影。 */
+.login-card {
+  align-self: center;
+  justify-self: center;
+  width: min(420px, 88vw);
+  padding: 28px;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(23, 43, 99, 0.12);
+}
+
+/* 登录/注册切换标签容器。 */
+.login-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--surface-2);
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+/* 单个切换标签。 */
+.login-tab {
+  flex: 1;
+  padding: 8px;
+  border-radius: 9px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* 当前选中的登录/注册标签。 */
+.login-tab.active {
+  background: #fff;
+  color: var(--brand);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(23, 43, 99, 0.08);
+}
+
+/* 演示账号 chip 容器。 */
+.demo-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+/* 演示账号 chip：虚线边框的胶囊按钮。 */
+.demo-chip {
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px dashed #cbd5e1;
+  color: #5b6580;
+}
+
+/* ---------- 工单 / 管理 ---------- */
+/* 工单/管理页通用工具栏：横向排列、可换行。 */
+.toolbar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+/* 统计卡片网格：按最小 180px 自动换列。 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+/* 单个统计卡片。 */
+.stat-card {
+  padding: 16px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+}
+
+/* 统计指标名称。 */
+.stat-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 统计数值：大号加粗。 */
+.stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+/* 统计卡片底部补充说明。 */
+.stat-foot {
+  font-size: 11px;
+  color: #a0a8bd;
+  margin-top: 4px;
+}
+
+/* 柱状图容器：底部对齐、固定高度。 */
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 120px;
+  padding: 12px 4px 0;
+}
+
+/* 单根柱子的容器：纵向排列、底部对齐。 */
+.bar-item {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* 柱子本体：品牌渐变，最小高度 6px。 */
+.bar {
+  width: 46px;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, #6f8bff, #4f7cff);
+  min-height: 6px;
+}
+
+/* 工单号等强调文字。 */
+.ticket-title {
+  font-weight: 600;
+}
+
+/* 工单副标题/次要文字。 */
+.ticket-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 工单详情字段网格：标签 110px + 内容自适应。 */
+.detail-block {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px 12px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* 详情字段标签。 */
+.detail-label {
+  color: var(--muted);
+}
+
+/* 流转记录条目：左侧竖线和内边距形成时间线。 */
+.timeline-item {
+  border-left: 2px solid var(--line);
+  padding: 0 0 14px 14px;
+  position: relative;
+}
+
+/* 时间线圆点：定位在竖线上的品牌色圆点。 */
+.timeline-item::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+/* ---------- 响应式 ---------- */
+/* 1080px 以下：收窄会话栏和工作台左右栏，给聊天区更多空间。 */
+@media (max-width: 1080px) {
+  .chat-layout {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .workbench {
+    grid-template-columns: 240px 260px minmax(0, 1fr);
+  }
+}
+
+/* 760px 以下：移动端布局，隐藏桌面导航，启用底部导航和单栏聊天。 */
+@media (max-width: 760px) {
+  /* 移动端顶栏更矮、左右留白更小。 */
+  .app-header {
+    height: 54px;
+    padding: 0 12px;
+  }
+
+  /* 移动端隐藏产品名、桌面导航和用户文字，只保留图标。 */
+  .brand-name,
+  .top-nav,
+  .user-meta {
+    display: none;
+  }
+
+  /* 品牌区不再占固定宽度。 */
+  .brand {
+    min-width: 0;
+  }
+
+  /* 给底部固定导航预留空间，避免遮挡内容。 */
+  .app-main {
+    padding-bottom: 60px;
+  }
+
+  /* 移动端底部导航：固定底部、毛玻璃背景、适配安全区。 */
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(58px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+    z-index: 30;
+  }
+
+  /* 底部导航项：图标与文字纵向排列。 */
+  .bottom-item {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* 当前底部导航项高亮。 */
+  .bottom-item.active {
+    color: var(--brand);
+  }
+
+  /* 底部导航图标放大。 */
+  .bottom-icon {
+    font-size: 18px;
+  }
+
+  /* 底部导航未读角标定位到图标右上。 */
+  .bottom-item .badge.dot {
+    top: 4px;
+    right: calc(50% - 20px);
+  }
+
+  /* 移动端聊天页改为单栏，用 mobile-chat-open 切换列表/聊天面板。 */
+  .chat-layout {
+    display: block;
+    position: relative;
+    height: 100%;
+  }
+
+  /* 移动端会话栏占满高度，不再显示右边框。 */
+  .conv-pane {
+    border-right: none;
+    height: 100%;
+  }
+
+  /* 打开聊天后隐藏会话列表。 */
+  .chat-layout.mobile-chat-open .conv-pane {
+    display: none;
+  }
+
+  /* 移动端聊天面板默认隐藏。 */
+  .chat-pane {
+    display: none;
+    height: 100%;
+  }
+
+  /* 打开聊天后显示聊天面板。 */
+  .chat-layout.mobile-chat-open .chat-pane {
+    display: flex;
+  }
+
+  /* 移动端显示返回按钮。 */
+  .mobile-back {
+    display: inline-grid !important;
+  }
+
+  /* 页面内边距缩小。 */
+  .page {
+    padding: 12px;
+  }
+
+  /* 移动端工作台改为纵向堆叠、整页滚动。 */
+  .workbench {
+    display: block;
+    overflow: auto;
+    height: 100%;
+  }
+
+  /* 每个工作台栏目限制最大高度，避免单栏过长。 */
+  .wb-column {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    max-height: 320px;
+  }
+
+  /* 登录页改为单栏。 */
+  .login-page {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+
+  /* 移动端隐藏左侧品牌介绍。 */
+  .login-hero {
+    display: none;
+  }
+
+  /* 登录卡片下移，避开顶部。 */
+  .login-card {
+    margin-top: 10vh;
+  }
+
+  /* 移动端气泡最大宽度放宽。 */
+  .msg-bubble {
+    max-width: 82%;
+  }
+}
+
+/* 返回按钮默认隐藏，仅在移动端断点内显示。 */
+.mobile-back {
+  display: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  place-items: center;
+  background: var(--surface-2);
+  margin-right: 4px;
+}
+/* 头像图片：填满容器并裁切，避免拉伸；.avatar / .conv-avatar 需要 overflow:hidden。 */
+.avatar,
+.conv-avatar {
+  overflow: hidden;
+}
+.avatar img,
+.conv-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 编辑资料弹窗：头像预览 + 上传按钮 + 昵称输入。 */
+.profile-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.profile-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-size: 32px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 快捷回复标题栏：左侧标题，右侧“新增”。 */
+.quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px 0;
+  font-size: 12px;
+  color: #6b7488;
+}
+
+/* 单条话术容器：胶囊外壳 + 删除按钮。 */
+.quick-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.quick-item .quick-chip {
+  border: none;
+  background: transparent;
+  padding: 4px 6px 4px 9px;
+}
+.quick-del {
+  border: none;
+  background: transparent;
+  color: #9aa3b8;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.quick-del:hover {
+  color: #dc2626;
+}
+
+/* 通知条目可点击：整条点击标记已读。 */
+.notice-item {
+  cursor: pointer;
+}
+.notice-item:hover {
+  background: var(--surface-2);
+}
+/* 单条已读提示，放在标题右侧。 */
+.notice-read {
+  float: right;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--brand);
+}

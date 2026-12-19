@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IM + 客服工单中台 · 4 周独立完成路线</title>
+<style>
+  :root{
+    --brand:#4f7cff; --brand-2:#8b5cf6; --bg:#f5f7fc; --surface:#fff; --surface-2:#f7f9ff;
+    --text:#1b2333; --muted:#6b7488; --line:#e5e9f2; --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --radius:14px; --shadow:0 10px 28px rgba(23,43,99,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:15px/1.75 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  a{color:var(--brand);text-decoration:none}
+  code{background:#eef2ff;color:#3346a8;border-radius:5px;padding:1px 5px;font-size:13px;font-family:Consolas,Monaco,monospace}
+  .layout{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:100vh}
+  aside{position:sticky;top:0;height:100vh;overflow:auto;background:#0f172a;color:#cbd5e1;padding:22px 16px}
+  aside h1{font-size:16px;margin:0 0 4px;color:#fff;letter-spacing:.3px}
+  aside .sub{font-size:12px;color:#8aa0c0;margin-bottom:16px}
+  .search{width:100%;padding:9px 11px;border-radius:9px;border:1px solid #26344d;background:#16233a;color:#e2e8f0;outline:none;margin-bottom:14px}
+  .search::placeholder{color:#7b8aa5}
+  .progress{margin-bottom:16px;font-size:12px;color:#9fb0c9}
+  .bar{height:6px;border-radius:99px;background:#1e2c45;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4f7cff,#8b5cf6);transition:width .3s}
+  .nav-week{font-size:11px;color:#7d8fae;letter-spacing:1px;margin:18px 0 6px;text-transform:uppercase}
+  .nav a{display:block;color:#cbd5e1;font-size:13px;padding:5px 8px;border-radius:7px;margin-bottom:2px}
+  .nav a:hover{background:#1b2942;color:#fff}
+  .nav a.done{color:#86efac}
+  main{padding:34px 44px 80px;max-width:1180px}
+  .hero{background:linear-gradient(135deg,#eef3ff,#f7f0ff);border:1px solid #e3e9ff;border-radius:20px;padding:30px 32px;margin-bottom:26px}
+  .hero h2{margin:0 0 8px;font-size:28px;letter-spacing:-.3px}
+  .hero p{margin:0;color:#4d5872;max-width:820px}
+  .hero .meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .pill{background:#fff;border:1px solid #dfe6ff;color:#3c4a70;border-radius:99px;padding:4px 12px;font-size:12px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:20px}
+  .card h3{margin:0 0 6px;font-size:20px}
+  .card h3 .tag{font-size:11px;color:var(--brand);background:#eef2ff;border-radius:99px;padding:2px 9px;vertical-align:middle;margin-left:8px}
+  .card p{margin:6px 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  .box{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:var(--surface-2)}
+  .box b{display:block;font-size:12px;color:var(--brand);margin-bottom:4px;letter-spacing:.4px}
+  .day{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);margin:26px 0;overflow:hidden}
+  .day-head{padding:20px 24px;display:flex;gap:16px;align-items:flex-start;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fbfcff,#fff)}
+  .day-no{flex:0 0 auto;width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#4f7cff,#8b5cf6);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px}
+  .day-head h3{margin:0;font-size:19px}
+  .day-head .goal{color:var(--muted);font-size:13px;margin-top:4px}
+  .day-head .chips{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-size:11px;border-radius:99px;padding:2px 9px;background:#f1f5ff;color:#4057a8;border:1px solid #e0e8ff}
+  .day-head .right{margin-left:auto;text-align:right;font-size:12px;color:var(--muted)}
+  .day-head .right label{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;margin-top:8px}
+  .sec{padding:20px 24px;border-bottom:1px dashed var(--line)}
+  .sec:last-child{border-bottom:none}
+  .sec h4{margin:0 0 10px;font-size:16px}
+  .sec h4 span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:#eef2ff;color:#3c56c9;font-size:12px;margin-right:8px}
+  .field{margin:10px 0}
+  .field .k{font-size:12px;font-weight:700;color:#47557a;letter-spacing:.3px;margin-bottom:2px}
+  .field .v{color:#2a3347}
+  .field ul{margin:4px 0 0 18px;padding:0}
+  .field li{margin:2px 0}
+  .why{background:#f8f6ff;border-left:3px solid #8b5cf6;border-radius:0 9px 9px 0;padding:10px 13px;margin:8px 0;color:#3f3a5c;font-size:14px}
+  .front{background:#f3fbf7;border-left:3px solid #16a34a;border-radius:0 9px 9px 0;padding:9px 13px;font-size:14px;color:#245c3c}
+  .warnbox{background:#fff8ec;border-left:3px solid #d97706;border-radius:0 9px 9px 0;padding:9px 13px;font-size:13px;color:#6b4a12;margin-top:8px}
+  .codebox{margin-top:12px;border:1px solid #1e293b;border-radius:11px;overflow:hidden;background:#0f172a}
+  .codehead{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#16233a;color:#9fb0c9;font-size:12px;border-bottom:1px solid #22314d}
+  .codehead .file{color:#c7d2fe;font-family:Consolas,Monaco,monospace}
+  .codehead button{margin-left:auto;background:#243553;color:#dbeafe;border:1px solid #34507c;border-radius:7px;padding:3px 10px;font-size:12px;cursor:pointer}
+  .codehead button:hover{background:#2e446b}
+  .codebox pre{margin:0;padding:12px 14px;overflow:auto;max-height:420px}
+  .codebox code{background:transparent;color:#d7e3ff;padding:0;font-size:12.5px;line-height:1.65;white-space:pre}
+  .hidden{display:none!important}
+  .empty{color:var(--muted);text-align:center;padding:40px}
+  .footer{color:var(--muted);font-size:12px;text-align:center;margin-top:40px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+  th{color:#4d5872;font-size:12px;letter-spacing:.4px}
+  @media (max-width:1100px){
+    .layout{grid-template-columns:1fr}
+    aside{position:relative;height:auto}
+    .nav{display:none}
+    main{padding:22px 16px 60px}
+    .grid{grid-template-columns:1fr}
+  }
+  @media print{
+    aside{display:none} .layout{display:block} main{max-width:none;padding:0}
+    .day{box-shadow:none;break-inside:avoid} .sec{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <h1>IM + 客服工单中台</h1>
+    <div class="sub">4 周 · 每天 2.5–4 小时 · 后端为主</div>
+    <input id="search" class="search" placeholder="搜索：Kafka / 抢单 / JWT / 工单 …" />
+    <div class="progress">
+      完成度 <span id="progressText">0 / 28 天</span>
+      <div class="bar"><i id="progressBar"></i></div>
+    </div>
+    <div class="nav" id="nav"></div>
+  </aside>
+  <main>
+    <section class="hero">
+      <h2>从 0 到独立交付：IM + 客服工单中台</h2>
+      <p>
+        这份路线假设你刚学完 JavaSE、JavaWeb、苍穹外卖、Redis 和黑马点评实战篇，基础还不牢。
+        它不要求你写前端：前端由项目提供，你只需要会启动、会调用接口、会看联调结果。
+        你的目标是用 4 周把这个项目的后端「从能跑 → 能讲清楚 → 能自己改」，每天都有可验收的产出。
+      </p>
+      <div class="meta">
+        <span class="pill">28 天 · 84 个小节</span>
+        <span class="pill">后端 85 个 Java 文件</span>
+        <span class="pill">MySQL / Redis / Kafka / WebSocket / JWT</span>
+        <span class="pill">每天都有验证命令</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>使用说明（先看 3 分钟）</h3>
+      <p><b>每天固定节奏：</b>先读当天「本节目标」→ 打开对应源码按注释读一遍 → 自己敲/改一小段 → 跑验证命令 → 在页面右上角勾掉当天。</p>
+      <div class="grid">
+        <div class="box"><b>你已有的基础怎么用</b>
+          苍穹外卖的 JWT 拦截器、统一响应、AOP 日志，在这里对应 <code>AuthInterceptor</code>、<code>R</code>、<code>TraceId</code>；
+          黑马点评的 Redis 缓存、ZSet 排行、Lua 原子操作，在这里对应未读 Hash、排队 ZSet、CAS 抢单。
+        </div>
+        <div class="box"><b>你不需要做的事</b>
+          不写 Vue 页面、不调 CSS、不做动画；前端已提供，你只要能 <code>npm run dev</code>、能用 Knife4j/curl 调通接口、能看懂浏览器报错。
+        </div>
+        <div class="box"><b>每天的最低验收线</b>
+          1）能用自己的话解释今天的技术为什么用；2）能跑出当天「应得结果」；3）能说出至少 1 个坑和怎么排查。
+        </div>
+        <div class="box"><b>卡住时怎么办</b>
+          先看当天「后端实现与验证要点」里的命令；再把报错关键词丢给 AI，但要求它先解释「属于哪一层：SQL / Redis / MQ / WS / 浏览器」，不要直接贴答案。
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>项目地图（你需要认识的 12 个入口）</h3>
+      <table>
+        <tr><th>想看什么</th><th>从哪进</th><th>关键点</th></tr>
+        <tr><td>认证</td><td><code>AuthController → AuthService → JwtService</code></td><td>双 token、jti 黑名单、注册只能 USER</td></tr>
+        <tr><td>会话</td><td><code>ConversationService.create</code></td><td>单聊 biz_key 幂等、群聊 group:uuid</td></tr>
+        <tr><td>发消息</td><td><code>MessageService.send</code></td><td>敏感词 → seq → 落库 → outbox → 直推</td></tr>
+        <tr><td>实时</td><td><code>ImWebSocketHandler</code> + <code>WsSessionRegistry</code></td><td>ticket 握手、心跳、多端</td></tr>
+        <tr><td>跨实例</td><td><code>EventPublisher → ImDispatchConsumer</code></td><td>独立消费组、instanceId 去重</td></tr>
+        <tr><td>客服排队</td><td><code>CsSessionService.create → AssignmentWorker</code></td><td>ZSet、+10s 重试、CAS</td></tr>
+        <tr><td>坐席在线</td><td><code>AgentPresenceService</code></td><td>hb 90s + intent 键</td></tr>
+        <tr><td>工单</td><td><code>TicketService</code></td><td>状态机、版本号、流转日志</td></tr>
+        <tr><td>SLA</td><td><code>TicketSlaScheduler → TicketSlaConsumer</code></td><td>ZSet 定时器、幂等升级</td></tr>
+        <tr><td>敏感词</td><td><code>SensitiveWordService</code></td><td>DFA 前缀树、三种动作</td></tr>
+        <tr><td>前端联调</td><td><code>im-hub-web/src/api/index.ts</code></td><td>axios 拦截器、WS 单例</td></tr>
+        <tr><td>验收</td><td><code>tests/e2e.test.mjs</code></td><td>19 条用例就是 19 个业务规则</td></tr>
+      </table>
+    </section>
+
+    <div id="plan"></div>
+    <div id="empty" class="empty hidden">没有匹配的章节，换个关键词试试。</div>
+    <div class="footer">按 <code>Ctrl/Cmd + P</code> 可导出 PDF；勾选进度保存在浏览器 localStorage。</div>
+  </main>
+</div>
+
+<script src="./data-week1.js"></script>
+<script src="./data-week2.js"></script>
+<script src="./data-week3.js"></script>
+<script src="./data-week4.js"></script>
+<script src="./code-week1.js"></script>
+<script src="./code-week2.js"></script>
+<script src="./code-week3.js"></script>
+<script src="./code-week4.js"></script>
+<script>
+  const PLAN = (window.PLAN || []).sort((a, b) => a.week - b.week);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const list = (arr) => (arr && arr.length
+    ? '<ul>' + arr.map((x) => '<li>' + inline(x) + '</li>').join('') + '</ul>'
+    : '<span style="color:#9aa3b8">—</span>');
+
+  const doneKey = 'imhub-plan-done';
+  const done = new Set(JSON.parse(localStorage.getItem(doneKey) || '[]'));
+
+  function sectionHtml(sec, idx, day, week) {
+    const tech = sec.tech || {};
+    const codeKey = `w${week}d${day.day}s${idx + 1}`;
+    const snippet = (window.CODES || {})[codeKey];
+    const codeHtml = snippet
+      ? `<div class="codebox">
+           <div class="codehead"><span class="file">${esc(snippet.file || '')}</span><span>${esc(snippet.lang || '')}</span>
+             <button onclick="copyCode(this)">复制</button></div>
+           <pre><code>${esc(snippet.code || '')}</code></pre>
+         </div>`
+      : '<div class="warnbox">本节代码片段待补充（编辑 code-week*.js）</div>';
+    return `
+      <div class="sec">
+        <h4><span>${idx + 1}</span>${inline(sec.title)}</h4>
+        <div class="field"><div class="k">本节目标</div><div class="v">${inline(sec.goal)}</div></div>
+        <div class="field"><div class="k">完成后应得到的结果</div><div class="v">${inline(sec.result)}</div></div>
+        <div class="why"><b>技术选型：</b>${inline(tech.name || '')}
+          <div style="margin-top:4px"><b>为什么用它：</b>${inline(tech.why || '')}</div>
+          <div style="margin-top:4px"><b>它是什么：</b>${inline(tech.intro || '')}</div>
+        </div>
+        <div class="field"><div class="k">该部分在项目中的作用</div><div class="v">${inline(sec.role)}</div></div>
+        <div class="field"><div class="k">后端实现与验证要点</div><div class="v">${list(sec.backend)}</div></div>
+        <div class="front"><b>前端 / 接口文档侧只需了解：</b>${inline(sec.frontend || '')}</div>
+        <div class="field"><div class="k">怎么验证（当天必须跑）</div><div class="v">${list(sec.verify)}</div></div>
+        ${codeHtml}
+        ${sec.pitfall ? `<div class="warnbox"><b>常见坑：</b>${inline(sec.pitfall)}</div>` : ''}
+      </div>`;
+  }
+
+  function dayHtml(day) {
+    const id = 'day-' + day.day;
+    const isDone = done.has(day.day);
+    return `
+      <section class="day" id="${id}" data-day="${day.day}">
+        <div class="day-head">
+          <div class="day-no">D${day.day}</div>
+          <div>
+            <h3>${inline(day.title)}</h3>
+            <div class="goal">${inline(day.goal)}</div>
+            <div class="chips">${(day.deliver || []).map((d) => `<span class="chip">${inline(d)}</span>`).join('')}</div>
+          </div>
+          <div class="right">
+            <div>${inline(day.hours || '')}</div>
+            <label><input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleDay(${day.day}, this.checked)" /> 已完成</label>
+          </div>
+        </div>
+        ${(day.sections || []).map((s, i) => sectionHtml(s, i, day, window.__currentWeek)).join('')}
+      </section>`;
+  }
+
+  function render() {
+    const html = PLAN.map((w) => `
+      <h2 style="margin:34px 0 6px;font-size:22px">第 ${w.week} 周 · ${inline(w.theme)}</h2>
+      <p style="color:#6b7488;margin:0 0 8px">${inline(w.desc || '')}</p>
+      ${w.days.map((d) => { window.__currentWeek = w.week; return dayHtml(d); }).join('')}
+    `).join('');
+    document.getElementById('plan').innerHTML = html || '<div class="empty">数据未加载</div>';
+    renderNav();
+    updateProgress();
+  }
+
+  function renderNav() {
+    const nav = PLAN.map((w) => `
+      <div class="nav-week">第 ${w.week} 周</div>
+      ${w.days.map((d) => `<a href="#day-${d.day}" class="${done.has(d.day) ? 'done' : ''}">D${d.day} ${inline(d.title)}</a>`).join('')}
+    `).join('');
+    document.getElementById('nav').innerHTML = nav;
+  }
+
+  function updateProgress() {
+    const days = PLAN.reduce((n, w) => n + w.days.length, 0) || 28;
+    document.getElementById('progressText').textContent = `${done.size} / ${days} 天`;
+    document.getElementById('progressBar').style.width = Math.round((done.size / days) * 100) + '%';
+  }
+
+  window.toggleDay = function (day, checked) {
+    if (checked) done.add(day); else done.delete(day);
+    localStorage.setItem(doneKey, JSON.stringify([...done]));
+    renderNav();
+    updateProgress();
+    document.querySelectorAll('#nav a').forEach((a) => {
+      if (a.getAttribute('href') === '#day-' + day) a.classList.toggle('done', checked);
+    });
+  };
+
+  window.copyCode = function (btn) {
+    const box = btn.closest('.codebox');
+    const text = box ? box.querySelector('code').innerText : '';
+    const done = () => { btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制'; }, 1500); };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {});
+    } else {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      done();
+    }
+  };
+
+  document.getElementById('search').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    const days = document.querySelectorAll('.day');
+    let visible = 0;
+    days.forEach((day) => {
+      const text = day.textContent.toLowerCase();
+      const match = !q || text.includes(q);
+      day.classList.toggle('hidden', !match);
+      if (match) visible += 1;
+    });
+    document.getElementById('empty').classList.toggle('hidden', visible > 0);
+  });
+
+  render();
+</script>
+</body>
+</html>

@@ -1,43 +1,31 @@
-HELP.md
-target/
-.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+# ===== 本地真实配置 / 密钥：不要提交 =====
+im-hub-server/src/main/resources/application-local.yaml
+im-hub-server/src/main/resources/application-local.yml
+.env
+*.local
 
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### 本地真实配置：不要提交 ###
-src/main/resources/application-local.yaml
-src/main/resources/application-local.yml
-
-### 运行日志与上传文件 ###
+# ===== 后端构建产物与运行时文件 =====
+im-hub-server/target/
+im-hub-server/uploads/
+im-hub-server/logs/
+im-hub-server/*.log
 *.log
-server.out.log
-server.err.log
-uploads/
 
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
+# ===== 前端构建产物与依赖 =====
+im-hub-web/node_modules/
+im-hub-web/dist/
+im-hub-web/.vite/
+im-hub-web/*.log
 
-### VS Code ###
+# ===== 本地中间件（体积大，按需安装）=====
+tools/
+
+# ===== 迁移备份（临时）=====
+_git_backup/
+
+# ===== IDE / OS =====
+.idea/
+*.iml
 .vscode/
+.DS_Store
+Thumbs.db
