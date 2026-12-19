@@ -118,12 +118,6 @@ java -jar target/im-hub-server-0.0.1-SNAPSHOT.jar
 | `IM_INSTANCE_ID` | 实例 ID，多实例部署时使用 |
 | `im.seed.enabled` | 空库是否初始化演示数据 |
 
-## 注意事项
-
-- 不要把真实密码、Token、密钥写进 README、配置文件或代码。
-- 本地敏感配置放在 `application-local.yaml`，不要提交到 Git。
-- 如果密码曾经提交过，请修改密码并清理 Git 历史后再推送。
-- 生产环境请关闭演示数据初始化，并替换默认密钥。
 
 ## License
 
