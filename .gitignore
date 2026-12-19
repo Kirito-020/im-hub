@@ -9,6 +9,7 @@ im-hub-server/target/
 im-hub-server/uploads/
 im-hub-server/logs/
 im-hub-server/*.log
+logs/
 *.log
 
 # ===== 前端构建产物与依赖 =====
