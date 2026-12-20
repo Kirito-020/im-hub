@@ -132,9 +132,3 @@ npm run dev
 | `JWT_SECRET` | JWT 签名密钥，无默认值 |
 | `IM_INSTANCE_ID` | 实例 ID，多实例部署时使用 |
 | `im.seed.enabled` | 空库是否初始化演示数据 |
-
-后端详细说明见 [im-hub-server/README.md](im-hub-server/README.md)。
-
-## License
-
-本项目仅用于学习和演示，如需开源请根据实际情况补充 License。
